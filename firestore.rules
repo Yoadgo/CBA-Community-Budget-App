@@ -1161,6 +1161,8 @@ service cloud.firestore {
       return ['מזהה', 'חודש הגשה', 'תאריך רכישה', 'ספק/נמען', 'בנק', 'סכום',
               'סעיף', 'תת-סעיף', 'סוג הוצאה', 'מקור', 'סטטוס', 'הערת בדיקה',
               'תיאור', 'שם קובץ קבלה', 'קישור קבלה', 'מזהה משפחה',
+              /* סעיף עמותה (21.10.2026) — קוד החלוקה הפנימית של העמותה. */
+              'סעיף עמותה',
               /* 🔴 תאריך ההגשה המדויק — `staleNudgeJob_` מחשבת ממנו כמה ימים
                  הבקשה תקועה. בלעדיו הנדנוד מפסיק לעבוד בשקט (צעד 09ב-4). */
               'הוגש בתאריך',
@@ -1207,7 +1209,8 @@ service cloud.firestore {
              request.resource.data['סכום'] > 0 &&
              (!request.resource.data.keys().hasAny(['mailPending']) ||
               request.resource.data.mailPending is bool) &&
-             !request.resource.data.keys().hasAny(['הערת בדיקה']);
+             /* סעיף עמותה נקבע ע"י המנהל באישור, לא ע"י התושב (21.10.26) */
+             !request.resource.data.keys().hasAny(['הערת בדיקה', 'סעיף עמותה']);
     }
 
     /* בעל הרשאת תקציב מזין הוצאה — כל מקור, אבל לא סטטוס סופי משלב אפס. */
@@ -1253,7 +1256,7 @@ service cloud.firestore {
       return canSeeBudget() &&
              request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['חודש הגשה', 'תאריך רכישה', 'ספק/נמען', 'בנק', 'סכום',
-                         'סעיף', 'תת-סעיף', 'סוג הוצאה', 'תיאור',
+                         'סעיף', 'תת-סעיף', 'סעיף עמותה', 'סוג הוצאה', 'תיאור',
                          'שם קובץ קבלה', 'קישור קבלה', 'updatedAt',
                          'מקור', 'מזהה משפחה', 'familyId']) &&
              (!request.resource.data.diff(resource.data).affectedKeys()

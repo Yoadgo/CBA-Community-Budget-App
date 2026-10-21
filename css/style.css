@@ -3218,3 +3218,14 @@ body.txq-open { overflow: hidden; }
 .cba-tip__k { flex: none; font-size: var(--t-13); font-weight: 800; color: var(--dom-home); }
 .cba-tip__t { flex: 1; min-width: 0; }
 .cba-tip__x { flex: none; border: 0; background: none; color: var(--text-soft); font: inherit; font-size: var(--t-14); cursor: pointer; padding: 4px 6px; }
+
+/* סעיף עמותה (21.10.2026) — שורת ההסבר מתחת לבורר + חלון השיוך המרוכז */
+.tx-assoc-hint { margin-top: 4px; font-size: calc(12px * var(--fs, 1)); color: var(--text-soft); }
+.tx-assoc-hint:empty { display: none; }
+.tx-assoc-hint.is-bad { color: var(--danger); font-weight: 600; }
+.txa-list { display: grid; gap: 8px; }
+.txa-row { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.txa-row:last-child { border-bottom: 0; }
+.txa-row__who { font-size: var(--t-14); min-width: 0; }
+.txa-row__who small { display: block; color: var(--text-soft); font-size: var(--t-12, 12px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

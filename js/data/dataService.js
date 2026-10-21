@@ -240,6 +240,8 @@ CBA.data = (function () {
     if (!t.amount || t.amount <= 0) missing.push("סכום");
     if (!(t.supplier || "").trim()) missing.push("ספק / נמען");
     if (!t.categoryId || !findCategory(t.categoryId)) missing.push("סעיף תקציבי");
+    /* 21.10.26 — מאוקטובר העמותה צריכה לדעת מאיזה תקציב שלה להוריד. */
+    if (assocApplies(t) && !assocSectionName(t.assocSection)) missing.push("סעיף עמותה");
     return missing;
   }
 
@@ -384,6 +386,69 @@ CBA.data = (function () {
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
 
+  /* ==========================================================================
+   *  סעיף עמותה (21.10.2026, הכרעת יועד)
+   * --------------------------------------------------------------------------
+   *  חלוקה פנימית של העמותה — **בנוסף** לסעיף התקציבי של CBA, לא במקומו.
+   *  התפקיד היחיד שלו: שהעמותה תדע מאיזה תקציב שלה להוריד את ההוצאה.
+   *  לכן הוא נכנס ל**שם קובץ הקבלה** (אחרי "מתקציב:") במקום הסעיף של CBA,
+   *  החל מחודש הגשה אוקטובר 2026. הוצאות של ספטמבר ולפני — ללא שינוי.
+   *  🔑 נשמר **הקוד** (701651) ולא השם — שם יכול להשתנות, הקוד הוא המפתח.
+   *  ⚠️ הרשימה קבועה בקוד בכוונה: 12 סעיפים שכמעט לא משתנים. סעיף חדש =
+   *     שורה אחת כאן (וגרסה חדשה). אם תתחיל להשתנות — להעביר לטאב בגיליון.
+   * ========================================================================== */
+  var ASSOC_SECTIONS = [
+    { code: "701651", name: "פלמחים הוצאות גינון" },
+    { code: "701652", name: "פלמחים הוצאות מראה שיכון" },
+    { code: "701653", name: "פלמחים ארועי תרבות" },
+    { code: "701654", name: "פלמחים הוצאות תרבות ילדים" },
+    { code: "701657", name: "פלמחים הוצאות ניקיון" },
+    { code: "701658", name: "פלמחים הוצאות מועדון ילדים" },
+    { code: "701660", name: "פלמחים הוצאות שונות" },
+    { code: "701661", name: "פלמחים הוצאות יור שיכון" },
+    { code: "701662", name: "פלמחים הוצאות הצטיידות" },
+    { code: "701663", name: "פלמחים הוצאות שכר מועדון ילדים" },
+    { code: "701664", name: "פלמחים הוצאות אינטרנט" },
+    { code: "701665", name: "פלמחים-הוצאות עמדות טעינה חשמליות" }
+  ];
+  /* מאיזה "חודש הגשה" סעיף העמותה נכנס לשם הקובץ ונדרש לאישור. */
+  var ASSOC_FROM_MONTH = "2026-10";
+
+  function getAssocSections() { return ASSOC_SECTIONS.slice(); }
+  function assocSectionName(code) {
+    code = String(code == null ? "" : code).trim();
+    for (var i = 0; i < ASSOC_SECTIONS.length; i++) if (ASSOC_SECTIONS[i].code === code) return ASSOC_SECTIONS[i].name;
+    return "";
+  }
+  /* "701651 פלמחים הוצאות גינון" — כך בדיוק בשם הקובץ (מספר + שם, הכרעת יועד). */
+  function assocSectionLabel(code) {
+    code = String(code == null ? "" : code).trim();
+    if (!code) return "";
+    var nm = assocSectionName(code);
+    return nm ? (code + " " + nm) : code;
+  }
+  /* האם ההוצאה בתחולה — לפי חודש הגשה (ואם חסר, לפי תאריך הרכישה). */
+  function assocApplies(t) {
+    var m = String((t && (t.month || String(t.date || "").slice(0, 7))) || "").slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(m) && m >= ASSOC_FROM_MONTH;
+  }
+  /* הצעה חכמה: סעיף העמותה שנבחר **בפעם האחרונה** לאותו סעיף תקציבי.
+     כך "גינון" ממלא לבד "701651" אחרי הפעם הראשונה. תמיד הצעה — המנהל
+     רואה אותה ויכול להחליף. `skip` = התנועה עצמה (שלא תציע לעצמה). */
+  function suggestAssocSection(categoryId, skip) {
+    if (!categoryId) return null;
+    var best = null, bestKey = "", counts = {};
+    getAllTransactions().forEach(function (t) {
+      if (!t || t === skip || t.categoryId !== categoryId) return;
+      var c = String(t.assocSection || "").trim();
+      if (!c || !assocSectionName(c)) return;
+      counts[c] = (counts[c] || 0) + 1;
+      var key = String(t.month || "") + "|" + ("000000000" + (Number(t.id) || 0)).slice(-9);
+      if (key > bestKey) { bestKey = key; best = c; }
+    });
+    return best ? { code: best, label: assocSectionLabel(best), n: counts[best] } : null;
+  }
+
   // שם קובץ הקבלה לפי סוג ההוצאה. לתשלום לספק מוסיף פרטי חשבון בנק.
   // תווית סוג ההוצאה בתחילת השם: "החזר לדייר <שם>" או "תשלום לספק <שם>" — כך שגם
   // מהשם לבד (בלי לפתוח את השורה) ברור מה סוג ההוצאה, בדיוק כמו במוסכמה ההיסטורית.
@@ -394,7 +459,11 @@ CBA.data = (function () {
     const payee = etype === "refund" ? ("החזר לדייר " + (t.buyer || ""))
       : etype === "supplier" ? ("תשלום לספק " + (t.supplier || t.buyer || ""))
       : (t.supplier || t.buyer || "");
-    let s = dmy + " " + payee + " סך: " + Math.round(t.amount || 0) + "  מתקציב: " + categoryName(t.categoryId) + " פירוט: " + (t.description || "");
+    /* מאוקטובר 2026 — "מתקציב:" הוא סעיף העמותה (מספר + שם), לא סעיף CBA. */
+    const fromBudget = assocApplies(t)
+      ? (assocSectionLabel(t.assocSection) || "טרם שויך")
+      : categoryName(t.categoryId);
+    let s = dmy + " " + payee + " סך: " + Math.round(t.amount || 0) + "  מתקציב: " + fromBudget + " פירוט: " + (t.description || "");
     if (etype === "supplier") {
       const bank = [t.bankName ? ("בנק " + t.bankName) : "", t.bankBranch ? ("סניף " + t.bankBranch) : "", t.bankAccount ? ("חשבון " + t.bankAccount) : ""].filter(Boolean).join(" ");
       if (bank) s += " " + bank;
@@ -790,6 +859,8 @@ CBA.data = (function () {
       "סכום": Number(t.amount) || 0,
       "סעיף": String(t.categoryId || ""),
       "תת-סעיף": String(t.subItemId || ""),
+      /* 21.10.26 — ברשימות ההיתר: BTX_ALLOWED_COLS בשרת + txAllowedFields בכללים */
+      "סעיף עמותה": String(t.assocSection || ""),
       "סוג הוצאה": TX_TYPE_HE[t.expenseType] || String(t.expenseType || ""),
       "מקור": TX_SOURCE_HE[t.source] || String(t.source || ""),
       "סטטוס": statusMeta(t.status).label,
@@ -815,7 +886,7 @@ CBA.data = (function () {
   /* השדות שעריכת "פרטים" רשאית לגעת בהם — תאום מדויק של
      `txDetailsUpdateOk` בכללי האבטחה. סטטוס אינו כאן. */
   var TX_DETAIL_FIELDS = ["חודש הגשה", "תאריך רכישה", "ספק/נמען", "בנק", "סכום",
-                          "סעיף", "תת-סעיף", "סוג הוצאה", "תיאור",
+                          "סעיף", "תת-סעיף", "סעיף עמותה", "סוג הוצאה", "תיאור",
                           "שם קובץ קבלה", "קישור קבלה"];
 
   /* EXB2 (גל 11, 1.10.26) — "מקור" ו"משפחה" מהמגירה לא נשמרו במסלול Firestore:
@@ -852,7 +923,10 @@ CBA.data = (function () {
     const before = {};
     Object.keys(fields).forEach(function (k) { before[k] = t[k]; });
     const fromStatus = t.status;
+    /* 21.10.26 — השם לפני השינוי. ר' txReceiptSync למטה. */
+    const nameBefore = receiptFileName(t);
     Object.assign(t, fields);
+    const nameChanged = receiptFileName(t) !== nameBefore;
     if (!pushConnected()) return t;
 
     /* מסלול מהיר: סטטוס בלבד, מעבר חוקי, והמשתמש באמת
@@ -906,7 +980,10 @@ CBA.data = (function () {
            ב-saveTransactionRow_, שהיה המקום היחיד שהזיז את הקובץ ב-Drive,
            ולכן שורה מאושרת שחודשה שונה השאירה את הקבלה בתיקייה הישנה.
            שגר-ושכח: השרת קורא את הקישור והחודש מ-Firestore בעצמו. */
-        if (t.receiptUrl && ("month" in fields || "fileName" in fields || "receiptUrl" in fields)) {
+        /* 21.10.26 — וגם כששם הקובץ השתנה (סעיף עמותה, סעיף תקציבי, סכום…).
+           עד היום שיוך סעיף באישור עדכן את השם ב-Firestore בלבד, והקובץ
+           ב-Drive נשאר "מתקציב: טרם שויך". */
+        if (t.receiptUrl && (nameChanged || "month" in fields || "fileName" in fields || "receiptUrl" in fields)) {
           try { CBA.sheets.push("txReceiptSync", { docId: txDocId(t) }, function () {}); } catch (e) {}
         }
       });
@@ -6119,6 +6196,12 @@ CBA.data = (function () {
     expenseTypeLabel: expenseTypeLabel,
     expenseTypeShort: expenseTypeShort,
     receiptFileName: receiptFileName,
+    getAssocSections: getAssocSections,
+    assocSectionName: assocSectionName,
+    assocSectionLabel: assocSectionLabel,
+    assocApplies: assocApplies,
+    suggestAssocSection: suggestAssocSection,
+    ASSOC_FROM_MONTH: ASSOC_FROM_MONTH,
     getBudgetRows: getBudgetRows,
     getBudgetByGroup: getBudgetByGroup,
     groupRowsByGroup: groupRowsByGroup,
