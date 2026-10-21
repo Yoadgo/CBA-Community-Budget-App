@@ -2128,6 +2128,13 @@ function saveTransactionRow_(ss, body) {
     sh.getRange(1, headers.length + 1).setValue('תת-סעיף');
     headers.push('תת-סעיף');
   }
+  /* סעיף עמותה (21.10.2026) — קוד החלוקה הפנימית של העמותה (למשל 701651).
+     העמודה נוצרת רק בפעם הראשונה שבאמת יש ערך — טאבים של שנים קודמות
+     לא מקבלים עמודה ריקה סתם. */
+  if (headers.indexOf('סעיף עמותה') === -1 && String(t.assocSection || '').trim()) {
+    sh.getRange(1, headers.length + 1).setValue('סעיף עמותה');
+    headers.push('סעיף עמותה');
+  }
   var rowObj = {
     'מזהה': t.id,
     'חודש הגשה': t.month || '',
@@ -2151,6 +2158,11 @@ function saveTransactionRow_(ss, body) {
     // בשורות תשלום לספק (יש תמיד מישהו אחראי, גם אם ההוצאה עצמה לא "שלו").
     'מזהה משפחה': (t.familyId != null ? t.familyId : '')
   };
+  /* סעיף עמותה — רק כשהלקוח באמת שלח את השדה. לקוח ישן (לפני רענון) שולח
+     תנועה בלעדיו, ובלי הבדיקה הזו היה מוחק ערך קיים בשורה. */
+  if (Object.prototype.hasOwnProperty.call(t, 'assocSection')) {
+    rowObj['סעיף עמותה'] = String(t.assocSection == null ? '' : t.assocSection).trim();
+  }
   // עמודות מותאמות אישית (סעיף 6, 2026-08-06) — נכתבות רק אם הן כבר קיימות
   // ככותרת אמיתית בטאב (נוצרות דרך ensureColumns_ בלבד, לא כאן — כדי שלא תיווצר
   // עמודה שגויה מטעות הקלדה בלי כוונה).
@@ -12922,6 +12934,8 @@ var BTX_MAX_BYTES  = 900000;          /* מתחת ל-1MiB של Firestore, עם �
 var BTX_ALLOWED_COLS = ['מזהה', 'חודש הגשה', 'תאריך רכישה', 'ספק/נמען', 'בנק',
   'סכום', 'סעיף', 'תת-סעיף', 'סוג הוצאה', 'מקור', 'סטטוס', 'הערת בדיקה',
   'תיאור', 'שם קובץ קבלה', 'קישור קבלה', 'מזהה משפחה',
+  /* סעיף עמותה (21.10.2026) — קוד החלוקה הפנימית של העמותה. לא פרט אישי. */
+  'סעיף עמותה',
   /* 🔴 **נוסף בצעד 09ב-4** — `staleNudgeJob_` מחשבת ממנו כמה ימים
      הבקשה תקועה. בלי השדה הזה, ברגע שהמשימות יקראו מ-Firestore
      **הנדנוד היה מפסיק לעבוד בשקט** ואף אחד לא היה שם לב. זהו
@@ -13470,6 +13484,22 @@ function btxMirrorYear_(ss, y, famNames, out) {
                   .map(function (h) { return String(h).trim(); });
   var cId = headers.indexOf('מזהה');
   if (cId === -1) { out.errors.push('אין עמודת מזהה בתנועות ' + y); return false; }
+
+  /* 🔴 סעיף עמותה (21.10.2026) — העמודה נוצרת בפעם הראשונה שמסמך נושא אותה.
+     המראה כותבת רק לעמודות קיימות; בלי העמודה הערך לא היה מגיע לגיליון,
+     ו-btxPushRows_ (שבונה את המסמך מחדש מהגיליון) היה מוחק אותו מ-Firestore
+     בכתיבה הבאה של Apps Script על אותה שורה. אותו דפוס כמו 'הערת בדיקה'. */
+  if (headers.indexOf('סעיף עמותה') === -1) {
+    for (var aq = 0; aq < docs.length; aq++) {
+      var adq = docs[aq].data || {};
+      if (String(adq['סעיף עמותה'] == null ? '' : adq['סעיף עמותה']).trim()) {
+        sh.getRange(1, headers.length + 1).setValue('סעיף עמותה');
+        headers.push('סעיף עמותה');
+        lastCol = headers.length;
+        break;
+      }
+    }
+  }
 
   var n = Math.max(sh.getLastRow() - 1, 0);
   var values = n ? sh.getRange(2, 1, n, lastCol).getValues() : [];

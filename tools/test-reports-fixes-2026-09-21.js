@@ -20,7 +20,7 @@ ok('🔑 וכלל האבטחה באמת אינו מתיר סטטוס בעדכו�
    !/'סטטוס'/.test((RU.match(/function txDetailsUpdateOk[\s\S]*?\n    \}/) || [''])[0]));
 const mo = (EX.match(/function txOpenClassifyModal[\s\S]*?\n\}/) || [''])[0];
 ok('🔴 החלון כותב בשתי קריאות ולא באחת',
-   /updateTransaction\(t\.id, \{ categoryId: cat, subItemId: sub \|\| "" \}\);/.test(mo) &&
+   /updateTransaction\(t\.id, \{ categoryId: cat, subItemId: sub \|\| ""(, assocSection: assoc \|\| "")? \}\);/.test(mo) &&
    /updateTransaction\(t\.id, \{ status: "ready", reviewNote: "" \}\);/.test(mo), mo);
 ok('🔴 והסיווג נכתב **לפני** הסטטוס — כישלון משאיר "ממתינה עם סעיף", לא "בהנה\"ח בלי סעיף"',
    mo.indexOf('categoryId: cat, subItemId') < mo.indexOf('status: "ready", reviewNote'), mo);

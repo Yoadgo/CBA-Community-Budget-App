@@ -107,6 +107,7 @@ CBA.screens.expenses = {
         <button class="tx-view tx-view--rec" data-goto-reconcile title="השוואת רשימת התשלומים של העמותה מול הבקשות שאושרו">בדיקת החזרים</button>
       </div>
       ${txQueueBannerHTML()}
+      ${txAssocBannerHTML()}
 
       <div class="tx-bar">
         <div class="tx-filters">
@@ -619,6 +620,8 @@ function txBind(container) {
   });
   const qBtn = container.querySelector("[data-open-queue]");
   if (qBtn) qBtn.addEventListener("click", function () { txOpenQueue(container); });
+  const aBtn = container.querySelector("[data-open-assoc]");
+  if (aBtn) aBtn.addEventListener("click", function () { txOpenAssocFill(container); });
   const recBtn = container.querySelector("[data-goto-reconcile]");
   if (recBtn) recBtn.addEventListener("click", function () { CBA.navigate("reconcile"); });
   const saveViewBtn = container.querySelector("[data-save-view]");
@@ -1127,6 +1130,36 @@ function txSubItemOptions(categoryId, selectedId) {
     `<option value="__new__">+ צור תת-סעיף חדש</option>`;
 }
 
+/* ============================================================================
+ *  סעיף עמותה (21.10.2026, הכרעת יועד)
+ * ----------------------------------------------------------------------------
+ *  חלוקה פנימית של העמותה, בנוסף לסעיף התקציבי. נכנס לשם קובץ הקבלה מחודש
+ *  הגשה אוקטובר 2026, וחובה לאישור מאותו חודש. מוצע אוטומטית לפי הבחירה
+ *  האחרונה לאותו סעיף תקציבי (CBA.data.suggestAssocSection) — ותמיד ניתן
+ *  לשינוי. ⚠️ ערך שאינו ברשימה נשאר כאפשרות, כדי שלא יימחק בשקט בשמירה.
+ * ========================================================================== */
+function txAssocOptions(sel) {
+  sel = String(sel == null ? "" : sel);
+  const list = CBA.data.getAssocSections();
+  const known = !sel || list.some(function (a) { return a.code === sel; });
+  return '<option value=""' + (sel ? "" : " selected") + '>— בחרו סעיף עמותה —</option>' +
+    (known ? "" : '<option value="' + CBA.esc(sel) + '" selected>' + CBA.esc(sel) + '</option>') +
+    list.map(function (a) {
+      return '<option value="' + CBA.esc(a.code) + '"' + (a.code === sel ? " selected" : "") + '>' +
+        CBA.esc(a.code + " · " + a.name) + '</option>';
+    }).join("");
+}
+/* השורה הקטנה מתחת לבורר: למה הוא מלא, או שהוא עוד לא בתחולה. */
+function txAssocHintText(t, auto) {
+  if (!CBA.data.assocApplies(t)) return "נכנס לשם הקובץ מחודש הגשה אוקטובר 2026";
+  return auto ? "✨ מולא לפי הבחירה הקודמת בסעיף הזה — אפשר לשנות" : "";
+}
+/* מילוי אוטומטי: רק כשהשדה ריק או שהוא עצמו מולא אוטומטית קודם. */
+function txAssocAutoFill(t, skip) {
+  const sg = CBA.data.suggestAssocSection(t.categoryId, skip);
+  return sg ? sg.code : "";
+}
+
 /* חלון הסיווג. ר' הבלוק הארוך ליד [data-advance].
    ⚠️ מבוסס על `CBA.ui.dialog` הקיים ולא על מודל חדש — אותו מנעול מיקוד,
       אותו Escape, אותו עיצוב. */
@@ -1155,6 +1188,12 @@ function txOpenClassifyModal(container, t) {
                   .filter(function (m) { return m !== "סעיף תקציבי"; });
   var who = CBA.esc(t.supplier || t.buyer || ("#" + t.id));
   var amount = (Number(t.amount) > 0) ? CBA.formatILS(t.amount) : "בלי סכום";
+  /* סעיף עמותה (21.10.26) — "סעיף עמותה" מוחרג מ"חסר עדיין" כי יש לו שדה כאן. */
+  missing = missing.filter(function (m) { return m !== "סעיף עמותה"; });
+  var assocNeed = CBA.data.assocApplies(t);
+  var assocAuto = !t.assocSection;
+  var curAssoc = t.assocSection || txAssocAutoFill({ categoryId: curCat }, t);
+  if (!curAssoc) assocAuto = false;
 
   CBA.ui.dialog({
     title: "סיווג בתקציב",
@@ -1168,6 +1207,9 @@ function txOpenClassifyModal(container, t) {
           '<select class="field-input" id="txc-cat">' + catOpts + '</select></div>' +
         '<div class="form-field form-field--wide"><label>תת-סעיף (רשות)</label>' +
           '<select class="field-input" id="txc-sub">' + subOpts(curCat, t.subItemId) + '</select></div>' +
+        '<div class="form-field form-field--wide"><label>סעיף עמותה' + (assocNeed ? '' : ' (רשות)') + '</label>' +
+          '<select class="field-input" id="txc-assoc">' + txAssocOptions(curAssoc) + '</select>' +
+          '<div class="tx-assoc-hint" id="txc-assoc-hint">' + CBA.esc(txAssocHintText(t, assocAuto)) + '</div></div>' +
       '</div>' +
       (missing.length
         ? '<div class="form-block__warn" style="margin-top:10px">חסר עדיין: ' +
@@ -1175,13 +1217,33 @@ function txOpenClassifyModal(container, t) {
         : ""),
     onMount: function (wrap) {
       var cat = wrap.querySelector("#txc-cat"), sub = wrap.querySelector("#txc-sub");
+      var asl = wrap.querySelector("#txc-assoc"), ah = wrap.querySelector("#txc-assoc-hint");
       /* תת-הסעיפים תלויים בסעיף — בלי זה נשארת רשימה של הסעיף הקודם. */
-      cat.addEventListener("change", function () { sub.innerHTML = subOpts(cat.value, ""); });
+      cat.addEventListener("change", function () {
+        sub.innerHTML = subOpts(cat.value, "");
+        if (!asl.value || assocAuto) {
+          var v = txAssocAutoFill({ categoryId: cat.value }, t);
+          asl.innerHTML = txAssocOptions(v);
+          assocAuto = !!v;
+          ah.textContent = txAssocHintText(t, assocAuto);
+        }
+      });
+      asl.addEventListener("change", function () {
+        assocAuto = false; ah.textContent = txAssocHintText(t, false); ah.classList.remove("is-bad");
+      });
     },
     onOk: function (wrap, close) {
       var cat = wrap.querySelector("#txc-cat").value;
       var sub = wrap.querySelector("#txc-sub").value;
+      var assoc = wrap.querySelector("#txc-assoc").value;
       if (!cat) return;                       /* אין סעיף — אין אישור */
+      if (assocNeed && !assoc) {              /* מאוקטובר — חובה (21.10.26) */
+        var ahb = wrap.querySelector("#txc-assoc-hint");
+        ahb.textContent = "חובה מחודש הגשה אוקטובר 2026 — בחרו סעיף עמותה";
+        ahb.classList.add("is-bad");
+        wrap.querySelector("#txc-assoc").focus();
+        return;
+      }
       close(true);
       /* 🔴🔴 **שתי כתיבות ולא אחת** (21.9, דיווח #10 — באג שלי מגל 2).
          `updateTransaction` בוחר מסלול לפי השדות: `txStatusOnly` מתיר **רק**
@@ -1194,7 +1256,7 @@ function txOpenClassifyModal(container, t) {
             לתקן. ההפך היה מעביר להנה"ח בלי סעיף תקציבי.
          ⚠️ `reviewNote` מתנקה עם הסטטוס ולא לפניו — הערת הבדיקה
             שייכת לסטטוס "בבדיקה", ושניהם נעים באותה כתיבה. */
-      CBA.data.updateTransaction(t.id, { categoryId: cat, subItemId: sub || "" });
+      CBA.data.updateTransaction(t.id, { categoryId: cat, subItemId: sub || "", assocSection: assoc || "" });
       CBA.data.updateTransaction(t.id, { status: "ready", reviewNote: "" });
       CBA.ui.toast('הועבר להנה"ח');
       CBA.screens.expenses.render(container);
@@ -1225,6 +1287,77 @@ function txQueueBannerHTML() {
     ' לאישור בשנה המוצגת — אחת אחרי השנייה, עם הקבלה ליד.</span>' +
     '<button type="button" class="btn-primary btn-sm" data-open-queue>מעבר לתור אישורים</button></div>';
 }
+/* ============================================================================
+ *  השלמת סעיף עמותה (21.10.2026) — הוצאות מאוקטובר שכבר אושרו בלי סעיף עמותה
+ * ----------------------------------------------------------------------------
+ *  בקשות ממתינות מקבלות את הסעיף באישור (התור/חלון הסיווג), ולכן כאן רק מה
+ *  שכבר עבר: "הועבר להנה"ח" ו"שולם". רשימה אחת, כל שורה עם בורר שכבר מולא
+ *  בהצעה. שמירה = עדכון השורה, ושם הקבלה ב-Drive מתעדכן אחריה (txReceiptSync).
+ *  ⚠️ רק השנה המוצגת — updateTransaction עובד על התנועות שעל המסך.
+ * ========================================================================== */
+function txAssocMissing() {
+  return CBA.data.getTransactions().filter(function (t) {
+    return (t.status === "ready" || t.status === "paid") &&
+      CBA.data.assocApplies(t) && !CBA.data.assocSectionName(t.assocSection);
+  }).sort(function (a, b) { return String(a.month || "").localeCompare(String(b.month || "")) || (a.id - b.id); });
+}
+function txAssocBannerHTML() {
+  const n = txAssocMissing().length;
+  if (!n) return "";
+  return '<div class="txq-banner"><span><b>' + n + '</b> ' + (n === 1 ? "הוצאה שאושרה" : "הוצאות שאושרו") +
+    ' מאוקטובר בלי סעיף עמותה — העמותה לא תדע מאיזה תקציב להוריד.</span>' +
+    '<button type="button" class="btn-primary btn-sm" data-open-assoc>שיוך סעיף עמותה</button></div>';
+}
+function txOpenAssocFill(container) {
+  const rows = txAssocMissing();
+  if (!rows.length) { CBA.ui.toast("אין הוצאות שחסר להן סעיף עמותה"); return; }
+  const html = '<div class="txa-list">' + rows.map(function (t) {
+    const v = txAssocAutoFill(t, t);
+    return '<div class="txa-row">' +
+      '<div class="txa-row__who"><b>' + CBA.esc(t.supplier || t.buyer || ("#" + t.id)) + '</b> · ' +
+        (Number(t.amount) > 0 ? CBA.formatILS(t.amount) : "בלי סכום") +
+        '<small>' + CBA.esc(t.month || "") + ' · ' + CBA.esc(CBA.data.categoryName(t.categoryId)) +
+        (t.description ? ' · ' + CBA.esc(t.description) : '') + '</small></div>' +
+      '<select class="field-input" data-txa-id="' + CBA.esc(String(t.id)) + '" data-txa-cat="' + CBA.esc(t.categoryId || "") + '"' +
+        (v ? ' data-auto="1"' : '') + '>' + txAssocOptions(v) + '</select>' +
+    '</div>';
+  }).join("") + '</div>' +
+  '<p class="form-hint">✨ מולא מראש לפי הבחירה האחרונה לאותו סעיף תקציבי. בחירה בשורה אחת ממלאת גם שורות ריקות מאותו סעיף. שם הקבלה בדרייב יתעדכן אחרי השמירה.</p>';
+  CBA.ui.dialog({
+    title: "שיוך סעיף עמותה",
+    message: rows.length + (rows.length === 1 ? " הוצאה" : " הוצאות") + " מאוקטובר שאושרו בלי סעיף עמותה",
+    sticky: true,
+    okText: "שמירה",
+    cancelText: "ביטול",
+    html: html,
+    onMount: function (wrap) {
+      wrap.querySelectorAll("[data-txa-id]").forEach(function (sel) {
+        sel.addEventListener("change", function () {
+          delete sel.dataset.auto;
+          if (!sel.value) return;
+          wrap.querySelectorAll('[data-txa-cat="' + sel.dataset.txaCat + '"]').forEach(function (o) {
+            if (o !== sel && (!o.value || o.dataset.auto)) { o.innerHTML = txAssocOptions(sel.value); o.dataset.auto = "1"; }
+          });
+        });
+      });
+    },
+    onOk: function (wrap, close) {
+      let n = 0;
+      wrap.querySelectorAll("[data-txa-id]").forEach(function (sel) {
+        if (!sel.value) return;
+        const id = Number(sel.dataset.txaId);
+        const t = CBA.data.getTransactions().find(function (x) { return x.id === id || String(x.id) === sel.dataset.txaId; });
+        if (!t || t.assocSection === sel.value) return;
+        CBA.data.updateTransaction(t.id, { assocSection: sel.value });
+        n++;
+      });
+      close(true);
+      CBA.ui.toast(n ? ("שויכו " + n + (n === 1 ? " הוצאה" : " הוצאות") + " · שמות הקבצים בדרייב מתעדכנים") : "לא נבחר אף סעיף");
+      CBA.screens.expenses.render(container);
+    }
+  });
+}
+
 function txOpenQueue(container) {
   /* אובייקטי השורות עצמם (לא מזהים) — המצב נקרא מהם בכל ציור. */
   const ids = txPendingLocal();
@@ -1275,7 +1408,13 @@ function txOpenQueue(container) {
     const t = live(ids[i]);
     const sug = !t.categoryId ? txSuggestCategory(t.supplier || t.buyer) : null;
     const cat = t.categoryId || (sug ? sug.catId : "");
-    const missing = (CBA.data.missingApprovalFields(t) || []).filter(function (m) { return m !== "סעיף תקציבי"; });
+    const missing = (CBA.data.missingApprovalFields(t) || []).filter(function (m) { return m !== "סעיף תקציבי" && m !== "סעיף עמותה"; });
+    /* סעיף עמותה (21.10.26) — מוצע לפי הסעיף, חובה מאוקטובר */
+    const assocNeed = CBA.data.assocApplies(t);
+    let assocAuto = !t.assocSection;
+    const assoc = t.assocSection || txAssocAutoFill({ categoryId: cat }, t);
+    if (!assoc) assocAuto = false;
+    const canOk = function (c, a) { return !!c && (!assocNeed || !!a); };
     const total = ids.length, pos = Math.min(i + 1, total);
     function kv(k, v) { return v ? '<span>' + k + '</span><b>' + CBA.esc(v) + '</b>' : ''; }
     ov.innerHTML = head() +
@@ -1292,9 +1431,11 @@ function txOpenQueue(container) {
             '<label class="txq__f"><span>סעיף תקציבי' + (sug && cat === sug.catId ? ' <em>✨ מוצע לפי ' + sug.n + ' הוצאות קודמות</em>' : '') + '</span>' +
               '<select class="field-input" data-q-cat>' + catOptions(cat) + '</select></label>' +
             '<label class="txq__f"><span>תת-סעיף (רשות)</span><select class="field-input" data-q-sub>' + subOptions(cat, t.subItemId) + '</select></label>' +
+            '<label class="txq__f"><span>סעיף עמותה' + (assocNeed ? '' : ' (רשות)') + '</span><select class="field-input" data-q-assoc>' + txAssocOptions(assoc) + '</select>' +
+              '<span class="tx-assoc-hint" data-q-assoc-hint>' + CBA.esc(txAssocHintText(t, assocAuto)) + '</span></label>' +
             (missing.length ? '<div class="form-block__warn">חסר עדיין: ' + CBA.esc(missing.join(", ")) + ' — אפשר לאשר ולהשלים אחר כך בעריכה.</div>' : '') +
             '<div class="txq__acts">' +
-              '<button type="button" class="btn-approve" data-q="ok"' + (cat ? '' : ' disabled') + '>אשר ← הבאה</button>' +
+              '<button type="button" class="btn-approve" data-q="ok"' + (canOk(cat, assoc) ? '' : ' disabled') + '>אשר ← הבאה</button>' +
               '<button type="button" class="btn-ghost" data-q="review">לבדיקה…</button>' +
               '<button type="button" class="btn-reject" data-q="reject">דחייה…</button>' +
               '<span class="txq__nav">' + (i > 0 ? '<button type="button" class="btn-ghost btn-sm" data-q="prev">הקודמת</button>' : '') +
@@ -1306,7 +1447,21 @@ function txOpenQueue(container) {
         '</div>' +
       '</div>';
     const catEl = ov.querySelector("[data-q-cat]"), subEl = ov.querySelector("[data-q-sub]"), okEl = ov.querySelector('[data-q="ok"]');
-    catEl.addEventListener("change", function () { subEl.innerHTML = subOptions(catEl.value, ""); okEl.disabled = !catEl.value; });
+    const asEl = ov.querySelector("[data-q-assoc]"), ahEl = ov.querySelector("[data-q-assoc-hint]");
+    catEl.addEventListener("change", function () {
+      subEl.innerHTML = subOptions(catEl.value, "");
+      if (!asEl.value || assocAuto) {
+        const v = txAssocAutoFill({ categoryId: catEl.value }, t);
+        asEl.innerHTML = txAssocOptions(v);
+        assocAuto = !!v;
+        ahEl.textContent = txAssocHintText(t, assocAuto);
+      }
+      okEl.disabled = !canOk(catEl.value, asEl.value);
+    });
+    asEl.addEventListener("change", function () {
+      assocAuto = false; ahEl.textContent = txAssocHintText(t, false);
+      okEl.disabled = !canOk(catEl.value, asEl.value);
+    });
     if (t.receiptUrl) loadReceipt(t);
     (okEl.disabled ? catEl : okEl).focus();
   }
@@ -1331,8 +1486,10 @@ function txOpenQueue(container) {
     if (!t) { next(); return; }
     if (kind === "ok") {
       const cat = ov.querySelector("[data-q-cat]").value, sub = ov.querySelector("[data-q-sub]").value;
+      const assocV = ov.querySelector("[data-q-assoc]").value;
       if (!cat) return;
-      CBA.data.updateTransaction(t.id, { categoryId: cat, subItemId: sub || "" });
+      if (CBA.data.assocApplies(t) && !assocV) return;   /* מאוקטובר — חובה (21.10.26) */
+      CBA.data.updateTransaction(t.id, { categoryId: cat, subItemId: sub || "", assocSection: assocV || "" });
       CBA.data.updateTransaction(t.id, { status: "ready", reviewNote: "" });
       nOk++; CBA.ui.toast('הועבר להנה"ח'); next(); return;
     }
@@ -1396,6 +1553,13 @@ function txOpenDrawer(container, id) {
   };
   if (!t) return;
   const state = Object.assign({}, t); // עותק עבודה
+  /* סעיף עמותה (21.10.26) — הוצאה בתחולה (אוקטובר ואילך) בלי סעיף עמותה
+     מקבלת הצעה לפי הבחירה האחרונה לאותו סעיף תקציבי. נשמר רק ב"שמור". */
+  state._assocAuto = false;
+  if (!state.assocSection && CBA.data.assocApplies(state)) {
+    const a0 = txAssocAutoFill(state, editing ? t : null);
+    if (a0) { state.assocSection = a0; state._assocAuto = true; }
+  }
 
   const overlay = document.createElement("div");
   overlay.id = "cba-drawer";
@@ -1556,6 +1720,10 @@ function txRenderForm(container, overlay, state, editing, id, residentOptions) {
         <div class="form-field form-field--wide"><label>תת-סעיף (רשות)</label>
           <select class="field-input" data-field="subItemId" id="tx-subitem-select">${subItemOpts}</select>
         </div>
+        <div class="form-field form-field--wide"><label>סעיף עמותה</label>
+          <select class="field-input" data-field="assocSection" id="tx-assoc-select">${txAssocOptions(state.assocSection)}</select>
+          <div class="tx-assoc-hint" id="tx-assoc-hint">${CBA.esc(txAssocHintText(state, state._assocAuto))}</div>
+        </div>
         <div class="form-field"><label>מקור</label><select class="field-input" data-field="source">${srcOpts}</select></div>
         <div class="form-field"><label>סטטוס</label><select class="field-input" data-field="status">${stOpts}</select></div>
         <!-- הערת בדיקה — מוצגת רק כשהסטטוס "בבדיקה", או כשכבר יש בה תוכן כדי
@@ -1674,8 +1842,13 @@ function txRenderForm(container, overlay, state, editing, id, residentOptions) {
     const inp = form.querySelector('[data-field="reviewNote"]');
     if (inp) inp.value = "";
   }
+  function refreshAssocHint() {
+    const h = form.querySelector("#tx-assoc-hint");
+    if (h) h.textContent = txAssocHintText(state, state._assocAuto);
+  }
   function refreshName() {
     collect();
+    refreshAssocHint();
     const el = form.querySelector("#tx-fname");
     if (el) el.textContent = CBA.data.receiptFileName(state);
     refreshApproval();
@@ -1736,6 +1909,7 @@ function txRenderForm(container, overlay, state, editing, id, residentOptions) {
     const catSel = form.querySelector('[data-field="categoryId"]'); if (catSel) catSel.value = state.categoryId;
     state.subItemId = "";   // סעיף אחר = תת-הסעיפים הקודמים כבר לא רלוונטיים
     refreshSubItemOptions();
+    refreshAssocFromCategory();
     updateSuggest(); refreshName();
   });
   // מעבר בין סעיפים תקציביים — מרענן את רשימת תת-הסעיפים הזמינים (בורר תלוי-בורר)
@@ -1744,6 +1918,24 @@ function txRenderForm(container, overlay, state, editing, id, residentOptions) {
     state.categoryId = catSel.value;
     state.subItemId = "";
     refreshSubItemOptions();
+    refreshAssocFromCategory();
+  });
+  /* סעיף עמותה עוקב אחרי הסעיף התקציבי — רק כשהוא ריק או מולא אוטומטית.
+     בחירה ידנית של המנהל לעולם לא נדרסת. */
+  function refreshAssocFromCategory() {
+    const asel = form.querySelector("#tx-assoc-select");
+    if (!asel || (state.assocSection && !state._assocAuto)) return;
+    const live = editing ? CBA.data.getTransactions().find(function (x) { return x.id === id; }) : null;
+    const v = txAssocAutoFill(state, live);
+    state.assocSection = v;
+    state._assocAuto = !!v;
+    asel.innerHTML = txAssocOptions(v);
+    refreshName();
+  }
+  const assocSel = form.querySelector("#tx-assoc-select");
+  if (assocSel) assocSel.addEventListener("change", function () {
+    state._assocAuto = false;
+    refreshName();
   });
   // בחירת "+ צור תת-סעיף חדש" — מבקש שם, יוצר תת-סעיף אמיתי בסעיף הנבחר
   // (נשמר מיד לגיליון, ר' CBA.data.addCategoryItem) ובוחר אותו מיד בבורר.
@@ -1877,6 +2069,8 @@ function txRenderForm(container, overlay, state, editing, id, residentOptions) {
       familyId: (state.familyId != null ? state.familyId : ""),
       // תת-סעיף (רשות, סעיף 5, 2026-08-10) — "" אם לא שויך תת-סעיף ספציפי
       subItemId: (state.subItemId && state.subItemId !== "__new__") ? state.subItemId : "",
+      // סעיף עמותה (21.10.26) — קוד החלוקה הפנימית של העמותה, "" = לא שויך
+      assocSection: state.assocSection || "",
       customFields: state.customFields || {}
     };
     if (editing) {

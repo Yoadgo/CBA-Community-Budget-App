@@ -24,7 +24,8 @@ section('EXA1 — תור אישורים');
   ok('כפתור "מעבר לתור אישורים"', /data-open-queue>מעבר לתור אישורים</.test(E));
   const Q = fnSrc(E, 'txOpenQueue');
   ok('חלון מלא עם role=dialog', /role", "dialog"|role="dialog"/.test(Q) || /setAttribute\("role", "dialog"\)/.test(Q));
-  ok('סעיף חובה לפני "אשר"', /data-q="ok"' \+ \(cat \? '' : ' disabled'\)/.test(Q));
+  ok('סעיף חובה לפני "אשר"', /data-q="ok"' \+ \(cat \? '' : ' disabled'\)/.test(Q) ||
+     (/data-q="ok"' \+ \(canOk\(cat, assoc\) \? '' : ' disabled'\)/.test(Q) && /return !!c && /.test(Q)));
   ok('הצעת סעיף קיימת (txSuggestCategory)', /txSuggestCategory/.test(Q));
   ok('הקבלה ליד (getReceipt + אותו גוף תצוגה)', /CBA\.data\.getReceipt\(/.test(Q) && /txReceiptBodyHTML\(res\)/.test(Q));
   ok('מקשים: Enter / חצים / Esc', /e\.key === "Enter"/.test(Q) && /ArrowLeft/.test(Q) && /ArrowRight/.test(Q) && /Escape/.test(Q));
