@@ -452,6 +452,40 @@ CBA.data = (function () {
   // שם קובץ הקבלה לפי סוג ההוצאה. לתשלום לספק מוסיף פרטי חשבון בנק.
   // תווית סוג ההוצאה בתחילת השם: "החזר לדייר <שם>" או "תשלום לספק <שם>" — כך שגם
   // מהשם לבד (בלי לפתוח את השורה) ברור מה סוג ההוצאה, בדיוק כמו במוסכמה ההיסטורית.
+  /* 🔴🔴 פרטי בנק — שלושה שדות בטופס, תא אחד בנתונים (22.10.26).
+     בגיליון וב-Firestore יש עמודה אחת בלבד, "בנק", בפורמט
+     "בנק X סניף Y חשבון Z". עד היום מסלול Firestore (בקשת תושב וגם
+     הזנת מנהל) כתב לשם רק את bankName — הסניף ומספר החשבון נזרקו
+     בשקט, ונשאר רק מספר/שם הבנק. מעכשיו:
+       • כל כתיבה עוברת דרך bankJoin (כאן + bankJoin_ ב-Code.gs).
+       • כל קריאה עוברת דרך bankSplit (ב-toTx ב-sheets.js),
+         כך שבעריכה שלושת השדות מתמלאים שוב, ושמירה חוזרת לא
+         מכפילה "בנק בנק". */
+  function bankStrip(v, re) {
+    return String(v == null ? "" : v).trim().replace(re, "").trim();
+  }
+  function bankSplit(s) {
+    s = String(s == null ? "" : s).trim();
+    const m = s.match(/^(.*?)(?:(?:^|\s+)סניף(?:[\s:]+|$)(.*?))?(?:(?:^|\s+)(?:חשבון|ח-ן)(?:[\s:]+|$)(.*?))?$/);
+    if (!m) return { bankName: bankStrip(s, /^בנק(?:[\s:]+|$)/), bankBranch: "", bankAccount: "" };
+    return {
+      bankName: bankStrip(m[1], /^בנק(?:[\s:]+|$)/),
+      bankBranch: bankStrip(m[2], /^$/),
+      bankAccount: bankStrip(m[3], /^$/)
+    };
+  }
+  function bankJoin(t) {
+    t = t || {};
+    let b = bankStrip(t.bankName, /^בנק(?:[\s:]+|$)/);
+    let br = bankStrip(t.bankBranch, /^סניף(?:[\s:]+|$)/);
+    let ac = bankStrip(t.bankAccount, /^(?:חשבון|ח-ן)(?:[\s:]+|$)/);
+    /* תא ישן שכבר מאוחד בתוך bankName (או מילוי AI שהכניס הכל לשדה אחד) */
+    if (!br && !ac) { const p = bankSplit(t.bankName); b = p.bankName; br = p.bankBranch; ac = p.bankAccount; }
+    return [b ? ("בנק " + b) : "", br ? ("סניף " + br) : "", ac ? ("חשבון " + ac) : ""].filter(Boolean).join(" ");
+  }
+  CBA.bankSplit = bankSplit;
+  CBA.bankJoin = bankJoin;
+
   function receiptFileName(t) {
     const d = (t.date || "").split("-"); // YYYY-MM-DD
     const dmy = d.length === 3 ? (d[2] + "-" + d[1] + "-" + d[0]) : (t.date || "");
@@ -465,7 +499,7 @@ CBA.data = (function () {
       : categoryName(t.categoryId);
     let s = dmy + " " + payee + " סך: " + Math.round(t.amount || 0) + "  מתקציב: " + fromBudget + " פירוט: " + (t.description || "");
     if (etype === "supplier") {
-      const bank = [t.bankName ? ("בנק " + t.bankName) : "", t.bankBranch ? ("סניף " + t.bankBranch) : "", t.bankAccount ? ("חשבון " + t.bankAccount) : ""].filter(Boolean).join(" ");
+      const bank = bankJoin(t);
       if (bank) s += " " + bank;
     }
     return s;
@@ -855,7 +889,7 @@ CBA.data = (function () {
       "חודש הגשה": String(t.month || ""),
       "תאריך רכישה": String(t.date || ""),
       "ספק/נמען": String(t.supplier || ""),
-      "בנק": String(t.bankName || ""),
+      "בנק": bankJoin(t),   /* 22.10.26 — שלושת השדות, לא רק bankName */
       "סכום": Number(t.amount) || 0,
       "סעיף": String(t.categoryId || ""),
       "תת-סעיף": String(t.subItemId || ""),
@@ -1350,6 +1384,7 @@ CBA.data = (function () {
           const t = {
             id: n, year: year, month: submissionMonthFor(now), date: today,
             supplier: fields.supplier || "", bankName: fields.bankName || "",
+            bankBranch: fields.bankBranch || "", bankAccount: fields.bankAccount || "",
             amount: Number(fields.amount) || 0, categoryId: "", subItemId: "",
             expenseType: fields.expenseType, source: "resident", status: "submitted",
             description: fields.description || "", receiptUrl: up.url,

@@ -26,7 +26,7 @@
       ידנית** — לפני כל קומיט מריצים `node tools/stamp-versions.js`,
       והוא מעדכן את index.html ואת הבלוק שלמטה יחד.  */
 
-var VERSION = "3dc9208012";
+var VERSION = "f1d568b6af";
 var CACHE   = "cba-app";
 
 /* @@ASSET_VERSIONS_START@@ */
@@ -67,7 +67,7 @@ var ASSET_VERSIONS = {
   "icons/apple-touch-icon.png": "5ce56ce0dc",
   "icons/icon-192.png": "a624d0ac7a",
   "js/app.js": "64af107b7e",
-  "js/data/dataService.js": "31729ee4e7",
+  "js/data/dataService.js": "6fd79b0b0d",
   "js/data/door.js": "71c7a113de",
   "js/data/firebase.js": "efd8c6c0d6",
   "js/data/gardenAreas.js": "457c00156c",
@@ -83,7 +83,7 @@ var ASSET_VERSIONS = {
   "js/data/mock.js": "fd54e34660",
   "js/data/push.js": "198e321583",
   "js/data/reconcile.js": "899bfb8f4c",
-  "js/data/sheets.js": "5e9aa8d2b5",
+  "js/data/sheets.js": "768ec1de26",
   "js/lazy.js": "011e0ffe5f",
   "js/lazyManifest.js": "8471e58390",
   "js/pwa.js": "cc703231c6",

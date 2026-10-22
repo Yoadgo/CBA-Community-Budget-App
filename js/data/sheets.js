@@ -120,6 +120,7 @@ CBA.sheets = (function () {
 
   function toTx(row, year) {
     var bank = String(row["בנק"] || "").trim();
+    var bankParts = (CBA.bankSplit ? CBA.bankSplit(bank) : null) || { bankName: bank, bankBranch: "", bankAccount: "" };
     var d = normDate(row["תאריך רכישה"]);
     var m = normDate(row["חודש הגשה"]).slice(0, 7);
     var customFields = {};
@@ -132,7 +133,9 @@ CBA.sheets = (function () {
       month: m, date: d,
       buyer: String(row["רוכש"] || ""),
       supplier: String(row["ספק/נמען"] || ""),
-      bankName: bank, bankBranch: "", bankAccount: "",
+      /* 22.10.26 — התא "בנק X סניף Y חשבון Z" מפורק בחזרה לשלושה שדות
+         (CBA.bankSplit ב-dataService.js), כדי שעריכה תציג את כולם. */
+      bankName: bankParts.bankName, bankBranch: bankParts.bankBranch, bankAccount: bankParts.bankAccount,
       amount: num(row["סכום"]),
       categoryId: String(row["סעיף"] || "").trim(),
       // תת-סעיף (סעיף 5, 2026-08-10) — קישור אופציונלי לפריט ספציפי בתוך הסעיף

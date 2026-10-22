@@ -2117,6 +2117,31 @@ function saveTransaction_(ss, body) {
   try { return saveTransactionRow_(ss, body); } finally { lock.releaseLock(); }
 }
 
+/* 🔴🔴 פרטי בנק לתא אחד (22.10.26) — מראה של bankJoin ב-dataService.js.
+   "בנק X סניף Y חשבון Z". קודם הזנת מנהל ובקשה דרך Firestore שמרו רק
+   את bankName והסניף ומספר החשבון נזרקו. אידמפוטנטי: תא שכבר מאוחד
+   בתוך bankName (וסניף/חשבון ריקים) יוצא זהה. */
+function bankStrip_(v, re) {
+  return String(v == null ? '' : v).trim().replace(re, '').trim();
+}
+function bankJoin_(t) {
+  t = t || {};
+  var b = bankStrip_(t.bankName, /^בנק(?:[\s:]+|$)/);
+  var br = bankStrip_(t.bankBranch, /^סניף(?:[\s:]+|$)/);
+  var ac = bankStrip_(t.bankAccount, /^(?:חשבון|ח-ן)(?:[\s:]+|$)/);
+  if (!br && !ac) {
+    var m = String(t.bankName == null ? '' : t.bankName).trim()
+      .match(/^(.*?)(?:(?:^|\s+)סניף(?:[\s:]+|$)(.*?))?(?:(?:^|\s+)(?:חשבון|ח-ן)(?:[\s:]+|$)(.*?))?$/);
+    if (m) {
+      b = bankStrip_(m[1], /^בנק(?:[\s:]+|$)/);
+      br = bankStrip_(m[2], /^$/);
+      ac = bankStrip_(m[3], /^$/);
+    }
+  }
+  return [b ? ('בנק ' + b) : '', br ? ('סניף ' + br) : '', ac ? ('חשבון ' + ac) : '']
+    .filter(Boolean).join(' ');
+}
+
 function saveTransactionRow_(ss, body) {
   var sh = ss.getSheetByName('תנועות ' + body.year);
   if (!sh) return { ok: false, error: 'אין טאב תנועות לשנה ' + body.year };
@@ -2141,7 +2166,7 @@ function saveTransactionRow_(ss, body) {
     'תאריך רכישה': t.date || '',
     'רוכש': t.buyer || '',
     'ספק/נמען': t.supplier || '',
-    'בנק': t.bankName || '',
+    'בנק': bankJoin_(t),   /* 22.10.26 — שלושת השדות, לא רק bankName */
     'סכום': Number(t.amount) || 0,
     'סעיף': t.categoryId || '',
     // תת-סעיף (סעיף 5, 2026-08-10) — קישור אופציונלי לפריט ספציפי בתוך הסעיף
@@ -3308,13 +3333,7 @@ function submitReceipt_(ss, body) {
 
     // 3) פרטי בנק (רק לתשלום לספק) — מאוחדים לתא אחד, כמו בהזנת מנהל
     var bankFull = '';
-    if (body.expenseType === 'supplier') {
-      bankFull = [
-        body.bankName ? ('בנק ' + body.bankName) : '',
-        body.bankBranch ? ('סניף ' + body.bankBranch) : '',
-        body.bankAccount ? ('חשבון ' + body.bankAccount) : ''
-      ].filter(Boolean).join(' ');
-    }
+    if (body.expenseType === 'supplier') bankFull = bankJoin_(body);
 
     // 4) שם תצוגה לקבלה — אותה נוסחה בדיוק כמו בהזנת מנהל (receiptFileName ב-dataService.js),
     //    עם "טרם שויך" במקום שם הסעיף (עוד לא נבחר). ברגע שהמנהל ישייך סעיף ויערוך/ישמור
@@ -13800,7 +13819,8 @@ function uploadReceiptOnly_(ss, body) {
     );
     var file = folder.createFile(blob);
 
-    var bankFull = String(body.bankName || '').trim();
+    /* 22.10.26 — שם הקובץ כולל סניף וחשבון, כמו במסלול submitReceipt_ */
+    var bankFull = body.expenseType === 'supplier' ? bankJoin_(body) : '';
     var todayDMY = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd-MM-yyyy');
     var payee = body.expenseType === 'refund' ? ('החזר לדייר ' + (body.buyer || ''))
       : body.expenseType === 'supplier' ? ('תשלום לספק ' + (body.supplier || body.buyer || ''))
