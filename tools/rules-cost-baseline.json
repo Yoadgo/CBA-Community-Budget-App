@@ -1,7 +1,7 @@
 {
- "/gardenTasks/ update :: gtUpdateOk() || gtReportPhotosOk() || gtReportFlagOk() || gtPendingDeleteOk()": {
-  "tokens": 1422,
-  "ids": 9
+ "/gardenTasks/ update :: gtSlotUpdateOk() || gtUpdateOk() || gtReportPhotosOk() || gtReportFlagOk() || gt": {
+  "tokens": 1852,
+  "ids": 10
  },
  "/residentServiceCards/ update :: rsvcOwnerUpdateOk() || rsvcAdminHideOk() || rsvcAdminEditOk()": {
   "tokens": 1029,
@@ -48,7 +48,7 @@
   "ids": 6
  },
  "/budgetTx/ create :: txResidentCreateOk(docId) || txAdminCreateOk(docId)": {
-  "tokens": 537,
+  "tokens": 540,
   "ids": 3
  },
  "/gardenReports/ update :: grFeedbackOk() || grPhotosOk() || grTeamUpdateOk()": {
@@ -67,12 +67,8 @@
   "tokens": 467,
   "ids": 5
  },
- "/gardenTasks/ update :: gtSlotUpdateOk()": {
-  "tokens": 429,
-  "ids": 1
- },
  "/budgetTx/ update :: txStatusUpdateOk() || txDetailsUpdateOk()": {
-  "tokens": 386,
+  "tokens": 387,
   "ids": 2
  },
  "/gardenLog/ read :: gtMgr() || glResidentReadOk()": {
@@ -82,6 +78,10 @@
  "/gardenReports/ create :: grCreateOk()": {
   "tokens": 311,
   "ids": 2
+ },
+ "/clubReservations/ read :: canSeeClubResv(fid)": {
+  "tokens": 279,
+  "ids": 3
  },
  "/weworkBookings/ read :: canSeeWwBooking(resource.data.familyId)": {
   "tokens": 268,
@@ -98,6 +98,10 @@
  "/staleReports/ create :: isMember() && m().isExternal == false && srShapeOk()": {
   "tokens": 254,
   "ids": 2
+ },
+ "/residentConfig/ read :: isMember() && (!isExternalUser() || isClubExternal())": {
+  "tokens": 251,
+  "ids": 3
  },
  "/eventRSVPResponses/ create :: isMember() && m().isExternal == false && request.resource.data.familyId == myFam": {
   "tokens": 249,
@@ -147,6 +151,10 @@
   "tokens": 199,
   "ids": 2
  },
+ "/clubSlots/ read :: canSeeEvents() || isClubExternal()": {
+  "tokens": 187,
+  "ids": 2
+ },
  "/gardenPlan/ create, update :: gpWriteOk() && gpShapeOk()": {
   "tokens": 182,
   "ids": 1
@@ -156,10 +164,6 @@
   "ids": 2
  },
  "/gardenReports/ read :: canSeeGardenReport(resource.data.familyId)": {
-  "tokens": 174,
-  "ids": 2
- },
- "/clubReservations/ read :: canSeeClubResv(fid)": {
   "tokens": 174,
   "ids": 2
  },
@@ -190,10 +194,6 @@
  "/eventMessages/ create :: hasPerm('תרבות') && eventMessageShapeOk()": {
   "tokens": 156,
   "ids": 1
- },
- "/residentConfig/ read :: isMember() && !isExternalUser()": {
-  "tokens": 146,
-  "ids": 2
  },
  "/eventInfo/ create, update :: hasPerm('תרבות') && eventInfoShapeOk()": {
   "tokens": 133,
@@ -296,10 +296,6 @@
   "ids": 1
  },
  "/eventsCal/ read :: canSeeEvents()": {
-  "tokens": 82,
-  "ids": 1
- },
- "/clubSlots/ read :: canSeeEvents()": {
   "tokens": 82,
   "ids": 1
  },

@@ -3995,6 +3995,9 @@ CBA.data = (function () {
       var line = "תמונות גינון · " + what + " · #" + String(id) + " — " + String(err);
       if (window.CBA && CBA.diag && CBA.diag.error) CBA.diag.error(line, "dataService.js");
       if (window.console && console.warn) console.warn("[CBA] " + line);
+      /* 16.12.26 — עד היום הכשל הזה היה שקט לגמרי: הגנן צירף תמונות, קיבל
+         "נשמר", והתמונות פשוט לא היו שם. המשימה עצמה נשמרה — רק אומרים את האמת. */
+      if (CBA.ui && CBA.ui.toast) CBA.ui.toast("המשימה נשמרה, אבל התמונות לא עלו. אפשר לצרף אותן שוב מתוך המשימה.", "error");
     } catch (e) {}
   }
 

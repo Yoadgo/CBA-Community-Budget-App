@@ -407,6 +407,16 @@
     var u = simUser || currentUser;
     return !!(u && u.isExternal);
   }
+  /* 🏠 חיצוני מועדון (16.12.2026, בקשת יועד) — "סוג משתמש" = "חיצוני מועדון".
+     חיצוני לכל דבר, אבל עם **מסך אחד** באזור התושב: "מועדון משפחות" (resReserve).
+     הכרעת יועד (16.12): רק מסך המועדון, בלי עמוד הבית ובלי שאר המסכים.
+     כמו אצל הגנן — ההסתרה כאן היא נוחות; המידור בשרת (EXTERNAL_CLUB_ACTIONS
+     ב-Code.gs) ובכללי Firestore (isClubExternal). ⚠️ 'club' זהה ל-EXTERNAL_SCOPE_CLUB. */
+  var CLUB_EXT_SCREENS = ["resReserve"];
+  function isClubExternal() {
+    var u = simUser || currentUser;
+    return !!(u && u.isExternal && u.externalScope === "club");
+  }
   function can(perm) { return !perm || isSuper() || myPerms().indexOf(perm) !== -1; }
   // האם יש למשתמש בכלל דריסת רגל באזור הניהול
   function hasAnyAdmin() {
@@ -423,6 +433,7 @@
   // תיאור ההרשאה להצגה בתפריט המשתמש
   function myRoleLabel() {
     if (isSuper()) return "מנהל על";
+    if (isClubExternal()) return "תיאום מועדון (חיצוני)";   // 🏠 16.12
     var ps = myPerms().filter(function (p) { return p !== PERM.SUPER; });
     return ps.length ? ps.map(function (p) { return PERM_LABEL[p] || p; }).join(" · ") : "תושב";
   }
@@ -571,11 +582,12 @@
     AREAS = {
       admin: { def: firstScreenKey(tabs) || "budget", screens: screens, tabs: tabs },
       resident: {
-        def: AREAS_ALL.resident.def,
+        def: isClubExternal() ? "resReserve" : AREAS_ALL.resident.def,
         // למשתמש חיצוני אין אזור תושב בפועל. משאירים את המבנה קיים (initialRoute
         // נופל לכאן כברירת מחדל אחרונה) אבל ריק, ומונעים ממנו להגיע לכאן
         // בכלל — ר' routeByRole ומתג המעבר ב-renderControls.
-        screens: isExternalUser() ? [] : AREAS_ALL.resident.screens,
+        screens: isClubExternal() ? CLUB_EXT_SCREENS.slice()
+               : isExternalUser() ? [] : AREAS_ALL.resident.screens,
         tabs: rt
       }
     };
@@ -590,6 +602,8 @@
      משפחה, קבלות או בקשות — ולכן אין לו כאן מה לעשות. */
   function residentTabs() {
     if (!isExternalUser()) return AREAS_ALL.resident.tabs;
+    /* 🏠 16.12 — חיצוני מועדון: טאב יחיד. */
+    if (isClubExternal()) return [["resReserve", "מועדון משפחות"]];
     return [];
   }
   // אייקוני קו מונוכרומיים לטאבים (דסקטופ). במובייל האייקון מגיע מ-CSS mask (::before)
@@ -1151,7 +1165,11 @@
   var SIM_ROLES = [
     { key: "garden", label: "אחראי הגינון", role: "אחראי גינון",
       perms: [PERM.GARDEN], isExternal: true,
-      hint: "משתמש חיצוני — רואה רק את משימות השבוע. תצוגה בלבד: ההרשאות מול השרת נשארות שלך" }
+      hint: "משתמש חיצוני — רואה רק את משימות השבוע. תצוגה בלבד: ההרשאות מול השרת נשארות שלך" },
+    /* 🏠 16.12 — חיצוני מועדון: מסך המועדון בלבד. */
+    { key: "clubExt", label: "תיאום מועדון (חיצוני)", role: "חיצוני מועדון",
+      perms: [], isExternal: true, externalScope: "club",
+      hint: "משתמש חיצוני — רואה רק את מסך המועדון. תצוגה בלבד: ההרשאות מול השרת נשארות שלך" }
   ];
   function startRoleSim(key) {
     var r = null;
@@ -1159,6 +1177,7 @@
     if (!r) return;
     simUser = { name: r.label, email: "(הדמיה)", role: r.role,
                 perms: r.perms.slice(), isExternal: !!r.isExternal,
+                externalScope: r.externalScope || "",
                 familyId: "", house: "", isRoleSim: true };
     applyUser();
     renderSimBanner();
@@ -1252,7 +1271,8 @@
     // (2026-08-27) תמיד אזור התושב כברירת מחדל, גם למנהל־על. אם יש מסלול טרי
     // (רענון תוך חצי שעה) initialRoute יחזיר לאזור הניהול בעצמו.
     // היוצא מן הכלל: משתמש חיצוני אינו תושב ואין לו שם כלום (2026-09-07).
-    initialRoute(isExternalUser() ? "admin" : "resident");
+    /* 🏠 16.12 — חיצוני מועדון חי באזור התושב (מסך המועדון בלבד), לא בניהול. */
+    initialRoute(isExternalUser() && !isClubExternal() ? "admin" : "resident");
   }
 
   /* שלד טעינה — מבנה shimmer שדומה למסך התקציב, כדי שהמעבר לא ירגיש קופצני */
@@ -1656,7 +1676,7 @@
     if (area === "admin" && !hasAnyAdmin() && currentUser) area = "resident";
     // משתמש חיצוני נעול על אזור הניהול: אין לו אזור תושב, וגם מסלול שמור
     // מלפני שינוי הרשאה לא יכניס אותו לשם (2026-09-07).
-    if (isExternalUser()) area = "admin";
+    if (isExternalUser()) area = isClubExternal() ? "resident" : "admin";
     if (!AREAS[area]) area = "resident";
     currentArea = area;
     document.body.dataset.area = area;
@@ -2309,6 +2329,14 @@
           '<button class="peek__x" aria-label="סגור">×</button></div>' +
         '<div class="signup-body">' +
           '<p class="signup-note">הבקשה תישלח לוועד לאישור. נשלח אליך גישה לאחר האישור.</p>' +
+          /* 🏠 16.12.26 (בקשת יועד) — הרשמה כגורם חיצוני: מי שאינו תושב ומתאם שימוש
+             במועדון (חוג, פעילות). בלי מספר בית, עם "מטרת השימוש". אחרי אישור הוועד
+             הוא רואה רק את מסך המועדון — ר' isClubExternal. */
+          '<div class="seg signup-kind" role="group" aria-label="סוג ההרשמה">' +
+            '<button type="button" class="seg__opt is-active" data-su-kind="resident" aria-pressed="true">תושב/ת השיכון</button>' +
+            '<button type="button" class="seg__opt" data-su-kind="external" aria-pressed="false">גורם חיצוני</button>' +
+          '</div>' +
+          '<p class="signup-note" id="su-ext-note" hidden>למי שאינו גר בשיכון ומתאם שימוש במועדון. אחרי האישור תהיה לך גישה למסך המועדון בלבד.</p>' +
           /* LGB2 (גל 9, 1.10.26) — כל תווית מחוברת לשדה שלה (label for) */
           '<div class="form-field"><label for="su-email">אימייל</label>' +
             '<input class="field-input" id="su-email" value="' + CBA.esc(signupPrefill ? signupPrefill.email : "") + '" disabled></div>' +
@@ -2316,8 +2344,10 @@
             '<input class="field-input" id="su-first" value="' + CBA.esc(guess[0] || "") + '"></div>' +
           '<div class="form-field"><label for="su-last">שם משפחה</label>' +
             '<input class="field-input" id="su-last" value="' + CBA.esc(guess.slice(1).join(" ")) + '"></div>' +
-          '<div class="form-field"><label for="su-house">מספר בית</label>' +
+          '<div class="form-field" id="su-house-wrap"><label for="su-house">מספר בית</label>' +
             '<input class="field-input" id="su-house" inputmode="numeric"></div>' +
+          '<div class="form-field" id="su-purpose-wrap" hidden><label for="su-purpose">לאיזו מטרה נדרש המועדון?</label>' +
+            '<input class="field-input" id="su-purpose" maxlength="40" placeholder="למשל: חוג יוגה"></div>' +
           '<div class="form-field"><label for="su-phone">טלפון</label>' +
             '<input class="field-input" id="su-phone" type="tel" inputmode="tel" placeholder="050-1234567"></div>' +
           '<div class="signup-msg" id="su-msg" hidden></div>' +
@@ -2326,7 +2356,22 @@
       '</div>';
     document.body.appendChild(wrap);
     /* LGB2 (גל 9, 1.10.26) — Esc סוגר; אם הוקלד משהו מעבר למילוי האוטומטי (ועוד לא נשלח) — מבקשים אישור. */
-    const SU_IDS = ["#su-first", "#su-last", "#su-house", "#su-phone"];
+    const SU_IDS = ["#su-first", "#su-last", "#su-house", "#su-phone", "#su-purpose"];
+    let suKind = "resident";
+    wrap.querySelectorAll("[data-su-kind]").forEach(function (kb) {
+      kb.addEventListener("click", function () {
+        suKind = kb.dataset.suKind;
+        wrap.querySelectorAll("[data-su-kind]").forEach(function (o) {
+          const on = o === kb;
+          o.classList.toggle("is-active", on); o.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        const ext = suKind === "external";
+        wrap.querySelector("#su-house-wrap").hidden = ext;
+        wrap.querySelector("#su-purpose-wrap").hidden = !ext;
+        wrap.querySelector("#su-ext-note").hidden = !ext;
+        wrap.querySelector("#su-msg").hidden = true;
+      });
+    });
     const suInit = SU_IDS.map(function (id) { return wrap.querySelector(id).value; });
     let suConfirming = false;
     const onEscForm = function (e) {
@@ -2350,9 +2395,12 @@
       const last = wrap.querySelector("#su-last").value.trim();
       const house = wrap.querySelector("#su-house").value.trim();
       const phone = wrap.querySelector("#su-phone").value.trim();
-      if (!first || !last || !house || !phone) {
+      const isExt = suKind === "external";
+      const purpose = wrap.querySelector("#su-purpose").value.trim();
+      if (!first || !last || !phone || (isExt ? !purpose : !house)) {
         msg.hidden = false; msg.className = "signup-msg signup-msg--err";
-        msg.textContent = "צריך למלא שם פרטי, שם משפחה, מספר בית וטלפון.";
+        msg.textContent = isExt ? "צריך למלא שם פרטי, שם משפחה, מטרת השימוש וטלפון."
+                                : "צריך למלא שם פרטי, שם משפחה, מספר בית וטלפון.";
         return;
       }
       send.disabled = true; send.textContent = "שולח…";
@@ -2361,10 +2409,13 @@
       const q = "?action=submitSignup&token=" + encodeURIComponent(signupToken) +
         "&firstName=" + encodeURIComponent(first) +
         "&lastName=" + encodeURIComponent(last) +
-        "&house=" + encodeURIComponent(house) +
-        "&phone=" + encodeURIComponent(phone);
+        "&house=" + encodeURIComponent(isExt ? "" : house) +
+        "&phone=" + encodeURIComponent(phone) +
+        (isExt ? "&kind=external&purpose=" + encodeURIComponent(purpose) : "");
       fetch(CBA.sheets.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "submitSignup", token: signupToken, firstName: first, lastName: last, house: house, phone: phone }) })
+          body: JSON.stringify(Object.assign({ action: "submitSignup", token: signupToken, firstName: first, lastName: last,
+                                               house: isExt ? "" : house, phone: phone },
+                                             isExt ? { kind: "external", purpose: purpose } : {})) })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (d && d.ok === false && d.error === "אין הרשאה") {
@@ -2671,7 +2722,7 @@
   function fbLinkFingerprint() {
     var u = currentUser || {};
     return [String(u.email || "").toLowerCase(), String(u.familyId || ""), u.isSuper ? 1 : 0,
-            u.isExternal ? 1 : 0, (u.perms || []).slice().sort().join(",")].join("|");
+            u.isExternal ? 1 : 0, (u.perms || []).slice().sort().join(","), u.externalScope || ""].join("|");
   }
   function firebaseLinkMember() {
     if (!window.CBA || !CBA.fb || !CBA.fb.idToken) return;
@@ -2752,6 +2803,7 @@
       ok: true, authorized: true, via: "fb", uid: String(prof.uid),
       email: String(prof.email), name: String(prof.name || ""), picture: String(prof.picture || ""),
       perms: perms, isSuper: perms.indexOf(PERM.SUPER) !== -1, isExternal: doc.isExternal === true,
+      externalScope: doc.isExternal === true ? String(doc.extScope || "") : "",   // 🏠 16.12
       family: String(doc.family || ""), house: String(doc.house == null ? "" : doc.house),
       familyId: String(doc.familyId || ""), firstName: String(doc.firstName || ""),
       session: ""
@@ -2846,7 +2898,7 @@
   function permPrint(u) {
     u = u || {};
     return [u.familyId, u.isSuper ? 1 : 0, u.isExternal ? 1 : 0, (u.perms || []).slice().sort().join(","),
-            u.family, u.house, u.firstName].join("|");
+            u.family, u.house, u.firstName, u.externalScope || ""].join("|");
   }
   function sessionReady(cb) {
     cb = cb || function () {};
@@ -2883,7 +2935,7 @@
             if (d && d.ok && d.authorized && d.session &&
                 String(d.email || "").toLowerCase() === forEmail) {
               var before = permPrint(currentUser);
-              ["perms", "isSuper", "isExternal", "family", "house", "familyId", "firstName"].forEach(function (k) {
+              ["perms", "isSuper", "isExternal", "externalScope", "family", "house", "familyId", "firstName"].forEach(function (k) {
                 if (d[k] !== undefined) currentUser[k] = d[k];
               });
               currentUser.session = d.session;

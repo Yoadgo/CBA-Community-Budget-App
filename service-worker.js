@@ -26,7 +26,7 @@
       ידנית** — לפני כל קומיט מריצים `node tools/stamp-versions.js`,
       והוא מעדכן את index.html ואת הבלוק שלמטה יחד.  */
 
-var VERSION = "f1d568b6af";
+var VERSION = "6905c408e5";
 var CACHE   = "cba-app";
 
 /* @@ASSET_VERSIONS_START@@ */
@@ -59,15 +59,15 @@ var ASSET_VERSIONS = {
   "css/resident.css": "8f2a94ac58",
   "css/resident2.css": "101b7aa074",
   "css/search.css": "866322fbb8",
-  "css/style.css": "ef96c868cd",
+  "css/style.css": "33b782337d",
   "css/sys.css": "48a9728e9a",
   "css/tokens.css": "b1f1b7d21f",
   "css/tour.css": "fbb848ba1f",
   "css/wework.css": "3cfe17107a",
   "icons/apple-touch-icon.png": "5ce56ce0dc",
   "icons/icon-192.png": "a624d0ac7a",
-  "js/app.js": "64af107b7e",
-  "js/data/dataService.js": "6fd79b0b0d",
+  "js/app.js": "36214863bc",
+  "js/data/dataService.js": "1142f7149f",
   "js/data/door.js": "71c7a113de",
   "js/data/firebase.js": "efd8c6c0d6",
   "js/data/gardenAreas.js": "457c00156c",
@@ -83,9 +83,9 @@ var ASSET_VERSIONS = {
   "js/data/mock.js": "fd54e34660",
   "js/data/push.js": "198e321583",
   "js/data/reconcile.js": "899bfb8f4c",
-  "js/data/sheets.js": "768ec1de26",
+  "js/data/sheets.js": "487ffee4cc",
   "js/lazy.js": "011e0ffe5f",
-  "js/lazyManifest.js": "8471e58390",
+  "js/lazyManifest.js": "89d382d4ff",
   "js/pwa.js": "cc703231c6",
   "js/screens/appReports.js": "a47450bd91",
   "js/screens/budget.js": "5fbc7244f5",
@@ -114,7 +114,7 @@ var ASSET_VERSIONS = {
   "js/screens/resRecommendations.js": "fe73d2dd16",
   "js/screens/resWework.js": "b3eb1b2b3c",
   "js/screens/resident.js": "f2aa72b8ab",
-  "js/screens/residents.js": "42f0947c13",
+  "js/screens/residents.js": "d71e26ed2d",
   "js/screens/services.js": "c348baa90f",
   "js/screens/servicesAdmin.js": "4c6fe01239",
   "js/screens/servicesCategoriesAdmin.js": "23bff879f4",

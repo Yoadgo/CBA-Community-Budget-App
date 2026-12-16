@@ -107,6 +107,15 @@ service cloud.firestore {
       return isMember() && m().isExternal == true;
     }
 
+    /* 🏠 חיצוני מועדון (16.12.2026, בקשת יועד) — "סוג משתמש" = "חיצוני מועדון".
+       נשאר חיצוני לכל דבר; נפתחים לו **רק** לוח המועדון (clubSlots), השריונים
+       של עצמו (clubReservations/{fid} שלו) וסיסמת רשת המועדון (residentConfig).
+       השדה extScope נכתב רק ע"י Apps Script (memberDocFor_) — לחבר אסור לכתוב
+       למסמך שלו. אותו ערך כמו EXTERNAL_SCOPE_CLUB ב-Code.gs. */
+    function isClubExternal() {
+      return isExternalUser() && m().get('extScope', '') == 'club';
+    }
+
     /* ---------- תוכנית העבודה של הגינון (צעד 03ב) ---------- */
 
     /* 🔴 **שתי הדרישות אינן עודפות.**
@@ -849,24 +858,33 @@ service cloud.firestore {
               (s.get('p1', null) == null || gtPartOk(s.p1, ['date', 'start', 'dur', 'who', 'act', 'done'])) &&
               (s.get('p2', null) == null || gtPartOk(s.p2, ['date', 'start', 'dur', 'who', 'act', 'done'])));
     }
+    /* 🔴 16.12.26 — **תקרת 1,000 הביטויים, שוב.** משימה בשלושה חלקים (slot + p1 + p2)
+       נדחתה לגנן ("אין הרשאה לשמור את השיבוץ") — לא כי אסור, אלא כי הערכת
+       הכלל עברה את התקרה: gtPartOk רץ שלוש פעמים **ובנוסף** נבדק כל השער
+       הכללי (gtUpdateOk וחבריו). שוחזר באמולטור: שני חלקים עוברים, שלושה לא.
+       התיקון הוא סדר בלבד — אותו כלל לוגי בדיוק:
+       · הבדיקה הזולה (אילו שדות השתנו) ראשונה, כך שעדכון רגיל נופל מכאן מיד.
+       · השער הזה ראשון בשורת ה-allow, כך שכתיבת שיבוץ תקינה לא משלמת
+         על השערים האחרים בכלל. */
     function gtSlotUpdateOk() {
-      return hasPerm('גינון') &&
+      return request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['slot', 'updatedAt']) &&
              gtCur('closure') == '' &&
              resource.data.get('pendingDelete', false) != true &&
-             request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['slot', 'updatedAt']) &&
              /* זמן השרת ולא של הלקוח — אחרת אפשר היה "להחביא" שינוי
                 מהגיבוי המצטבר (updatedAt > X) בתאריך ישן. */
              request.resource.data.updatedAt == request.time &&
+             hasPerm('גינון') &&
              gtSlotOk(request.resource.data.get('slot', null));
     }
 
     match /gardenTasks/{id} {
       allow read: if canSeeGardenTasks();
       allow create: if gtTeamCreateOk() || gtFromReportOk();
-      allow update: if gtUpdateOk() || gtReportPhotosOk() || gtReportFlagOk() || gtPendingDeleteOk();
-      /* 🗓 GW-23.9:R4-allow — סידור שבועי: שער נפרד, slot + updatedAt בלבד. */
-      allow update: if gtSlotUpdateOk();
+      /* 🗓 GW-23.9:R4-allow — סידור שבועי: שער נפרד, slot + updatedAt בלבד.
+         🔴 16.12.26 — **ראשון בשורה, ובאותו allow** (ר' ההערה מעל gtSlotUpdateOk):
+         שתי שורות allow נפרדות מוערכות שתיהן, ויחד עברו את תקרת הביטויים. */
+      allow update: if gtSlotUpdateOk() || gtUpdateOk() || gtReportPhotosOk() || gtReportFlagOk() || gtPendingDeleteOk();
       allow delete: if gtDeleteOk() || gtOrphanCleanupOk();
     }
 
@@ -1437,7 +1455,7 @@ service cloud.firestore {
        הקפיד שלא לתת לו את הסיסמה (RESIDENT_SETTINGS_ALLOW ריק למשתמש חיצוני).
        ר' residentConfigDoc_ ב-Code.gs. */
     match /residentConfig/{doc} {
-      allow read: if isMember() && !isExternalUser();
+      allow read: if isMember() && (!isExternalUser() || isClubExternal());   /* 🏠 16.12 — סיסמת רשת המועדון */
       allow write: if false;
     }
 
@@ -1465,7 +1483,7 @@ service cloud.firestore {
      *  ⚠️ **במסמך אין אימייל ואין הערה** — ר' `clubResvSyncAll_`.
      * ==================================================================== */
     function canSeeClubResv(fid) {
-      return isMember() && m().isExternal == false &&
+      return isMember() && (m().isExternal == false || isClubExternal()) &&   /* 🏠 16.12 */
              fid is string && fid != '' && fid == myFamilyId();
     }
 
@@ -1485,7 +1503,7 @@ service cloud.firestore {
      *  שם המשפחה — חריגה מודעת באישור יועד (6.10): כבר גלוי לכולם במדריך.
      * ==================================================================== */
     match /clubSlots/{month} {
-      allow read: if canSeeEvents();
+      allow read: if canSeeEvents() || isClubExternal();   /* 🏠 16.12 — חיצוני מועדון */
       allow write: if false;
     }
 

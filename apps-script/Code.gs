@@ -120,6 +120,21 @@ var FB_UID_HEADER = 'מזהה Firebase';
  * היה עונה כן, ופותח לו את מדריך התושבים. ר' השורה ב-authorize_. */
 var EXTERNAL_HEADER = 'סוג משתמש';
 var EXTERNAL_VALUE  = 'חיצוני';
+/* 🏠 חיצוני מועדון (16.12.2026, בקשת יועד) — סוג חיצוני שני: "יכולת מלאה לתאם
+ * שימוש במועדון, כל היכולות שיש לתושב". מסמנים בעמודה "סוג משתמש" את הערך
+ * "חיצוני מועדון". 🔑 הוא **נשאר חיצוני** (isExternal:true — הערך מכיל את
+ * המילה "חיצוני"), ולכן כל החסימות הקיימות חלות עליו מעצמן. הדבר היחיד
+ * שנפתח לו הוא רשימת הפעולות EXTERNAL_CLUB_ACTIONS (ר' ליד GET_ACTION_PERMS).
+ * ⚠️ חייב להיות זהה ל-'club' ב-app.js (isClubExternal) ובכללי Firestore
+ *    (isClubExternal — השדה extScope ב-members/{uid}). */
+var EXTERNAL_SCOPE_CLUB = 'club';
+var EXTERNAL_CLUB_WORD  = 'מועדון';
+/** תחום המשתמש החיצוני מתוך ערך התא: 'club' / '' (גנן — ההתנהגות הוותיקה). */
+function externalScopeOf_(cell) {
+  var v = String(cell == null ? '' : cell).trim();
+  if (v.indexOf(EXTERNAL_VALUE) === -1) return '';
+  return v.indexOf(EXTERNAL_CLUB_WORD) !== -1 ? EXTERNAL_SCOPE_CLUB : '';
+}
 // דרישה מיוחדת: "כל הרשאת ניהול שהיא" — לפעולות שמשרתות כמה מידורים,
 // כמו ספריית השמות להשלמה אוטומטית בטופס ההוצאה
 var PERM_ANY_ADMIN = '*';
@@ -331,6 +346,23 @@ var GET_PUBLIC_ACTIONS = [
        isExternal:true**, כלומר היא עצמה מה שמפעיל את ההגבלה שם.
    ⚠️ אינן ב-GET_PUBLIC_ACTIONS — מושב חתום עדיין נדרש לשתיהן. */
 var EXTERNAL_BOOT_ACTIONS = ['', 'firebaseLink'];
+
+/* 🏠 חיצוני מועדון (16.12.2026) — **רשימת היתר** של פעולות התושב במועדון.
+   רק משתמש שהתחום שלו 'club' עובר בהן (ר' authorize_); הגנן לא.
+   כל הבדיקות שבתוך ההנדלרים (בעלות על שריון, חפיפה, סוג/מהות) רצות
+   עליו בדיוק כמו על תושב. ⚠️ פעולת מועדון חדשה לתושב ⇒ להוסיף כאן,
+   אחרת היא חסומה לו מעצמה (וזו ברירת המחדל הנכונה). */
+var EXTERNAL_CLUB_ACTIONS = ['clubBusy', 'reserveClub', 'clubMonth', 'myClubReservations',
+                             'cancelClubReservation', 'updateClubReservation'];
+/* (מנוי ההתראות — savePushSubscription/removePushSubscription — פתוח כבר לכל
+   חיצוני ב-doPost, ר' extOk שם. לכן אינו כאן.) */
+/** הערך שמועבר ל-authorize_ כ-allowExternal עבור פעולה נתונה. */
+function externalAllowFor_(action) {
+  action = String(action || '');
+  if (EXTERNAL_BOOT_ACTIONS.indexOf(action) !== -1) return true;
+  if (EXTERNAL_CLUB_ACTIONS.indexOf(action) !== -1) return EXTERNAL_SCOPE_CLUB;
+  return false;
+}
 
 var GET_ACTION_PERMS = {
   /* גל 4 (24.9) — כלי התחקור. ר' Diag.gs. */
@@ -568,7 +600,7 @@ function permissionsFor_(email, residentOpt) {
   }
   /* residentOpt (3.10) — handleLogin_ כבר קרא את השורה; לא לקרוא את הטאב פעמיים. */
   var r = residentOpt || lookupResident_(email);
-  if (!r.found) return { found: false, active: false, perms: [], isSuper: false, isExternal: false };
+  if (!r.found) return { found: false, active: false, perms: [], isSuper: false, isExternal: false, externalScope: '' };
   var active = !(r.status && r.status.indexOf('פעיל') === -1);
   var perms = parsePerms_(r.permissions);
   /* 🔴 (24.9.26) **אין יותר נפילה לעמודת "תפקיד" הישנה.** היא עמודה אחת
@@ -580,6 +612,7 @@ function permissionsFor_(email, residentOpt) {
     found: true, active: active, perms: perms,
     isSuper: perms.indexOf(PERM_SUPER) !== -1,
     isExternal: !!r.isExternal,
+    externalScope: r.isExternal ? String(r.externalScope || '') : '',   // 🏠 16.12 — 'club' / ''
     familyId: r.familyId, family: r.family, house: r.house, firstName: r.firstName,
     slot: r.slot,   // 24.9 — משבצת האימייל (1/2): "סיור נצפה N" וכל נתון פר-דייר
     email: memoKey, // 3.10 — כדי ש-permRowIndex_ יוכל לשלוף שורה טרייה
@@ -628,7 +661,11 @@ function authorize_(ss, p, need, allowExternal) {
      * עליה לעולם אינה נוצרת. נתפס חי על הקבלן הראשון; עד אז התפקיד
      * נבדק רק בסימולציית לקוח (isRoleSim), שאינה מגיעה לשער הזה.
      * ⚠️ ברירת המחדל נשארת "הכול חסום" — פעולה חדשה עדיין חסומה מעצמה. */
-    if (perm.isExternal && need !== PERM_GARDEN && !allowExternal) {
+    /* 🏠 16.12 — allowExternal יכול להיות גם שם תחום ('club'): אז רק חיצוני
+       מאותו תחום עובר. true = כל חיצוני (פעולות העלייה בלבד). */
+    var extOk = allowExternal === true ||
+      (typeof allowExternal === 'string' && allowExternal !== '' && allowExternal === perm.externalScope);
+    if (perm.isExternal && need !== PERM_GARDEN && !extOk) {
       return { ok: false, error: 'הפעולה אינה זמינה למשתמש חיצוני' };
     }
     if (!need || perm.isSuper ||
@@ -777,7 +814,7 @@ function doGetInner_(e) {
     if (GET_PUBLIC_ACTIONS.indexOf(getAction) === -1) {
       var ssGate = SpreadsheetApp.getActiveSpreadsheet();
       var topGate = authorize_(ssGate, e && e.parameter, GET_ACTION_PERMS[getAction],
-                               EXTERNAL_BOOT_ACTIONS.indexOf(getAction) !== -1);
+                               externalAllowFor_(getAction));
       /* 📷 23.9 (בקשת יועד) — הגנן החיצוני צופה בתמונות. השער הכללי
          (need=null) חוסם חיצוני מכל מה שאינו גינון, ולכן ניסיון שני עם
          PERM_GARDEN — בדיוק הדפוס של gardenPhotoOne_. תושב רגיל עובר
@@ -1121,7 +1158,9 @@ function doGetInner_(e) {
      * התכנון המאושר לכל סעיף — מפסיק להגיע לתושב דרך ההגדרות. */
     /* 🔴 22.9.2026 — למשתמש חיצוני **אפס** הגדרות. סיסמת רשת המועדון
        אינה נחוצה לקבלן, והמטען הוא המקום היחיד שהיה מוסר לו אותה. */
-    var RESIDENT_SETTINGS_ALLOW = perm.isExternal ? [] : ['סיסמת רשת המועדון'];
+    /* 🏠 16.12 — חיצוני מועדון כן מקבל את סיסמת רשת המועדון: הוא משתמש במועדון. */
+    var RESIDENT_SETTINGS_ALLOW = (perm.isExternal && perm.externalScope !== EXTERNAL_SCOPE_CLUB)
+      ? [] : ['סיסמת רשת המועדון'];
     if (!seesBudget) {
       var slimSettings = {};
       RESIDENT_SETTINGS_ALLOW.forEach(function (k) {
@@ -1569,7 +1608,7 @@ var MEMBER_SCHEMA = 2;
 function memberDocFor_(pr, opt) {
   opt = opt || {};
   if (opt.revoke || !pr) {
-    return { familyId: '', perms: [], isExternal: false, active: false, email: '',
+    return { familyId: '', perms: [], isExternal: false, extScope: '', active: false, email: '',
              firstName: '', family: '', house: '', profileGaps: [], updatedAt: new Date(), schema: MEMBER_SCHEMA };
   }
   var perms = (opt.perms || pr.perms || []).slice();
@@ -1578,6 +1617,8 @@ function memberDocFor_(pr, opt) {
     familyId: String(pr.familyId || ''),
     perms: perms,
     isExternal: !!pr.isExternal,
+    /* 🏠 16.12 — 'club' פותח לחיצוני את לוח המועדון והשריונים שלו בכללי Firestore. */
+    extScope: pr.isExternal ? String(pr.externalScope || '') : '',
     active: (opt.active !== undefined) ? !!opt.active : !!(pr.found && pr.active),
     /* 🔴 (צוות אדום H1) המייל שהמסמך שייך לו. uid שנשאר בתא אחרי שמנהל החליף
        את המייל במשבצת היה מקבל את הנתונים של התושב החדש. עכשיו הלקוח וכללי
@@ -1888,7 +1929,17 @@ function doPostInner_(e) {
     /* 23.9 — גם הגנן החיצוני מנהל את מנוי ההתראות **שלו** (אחרת אף פוש
        של "הוחזר אליך" / "העבודה שלך השבוע" לא היה מגיע אליו). שתי
        הפעולות מאמתות idToken מול גוגל ונוגעות רק במסמך של המשתמש. */
-    var extOk = body && (body.action === 'savePushSubscription' || body.action === 'removePushSubscription');
+    /* 16.12.26 — גם דיווח על תקלה באפליקציה (הכפתור הצף). הגנן הוא משתמש
+       יומיומי, והדיווח שלו נחסם ב"הפעולה אינה זמינה למשתמש חיצוני" — כלומר
+       מי שנתקל בתקלה לא יכול היה לספר עליה. submitAppReport_ רק מוסיף שורה
+       לטאב הדיווחים ושולח מייל למנהל-על; אין בו קריאה של שום נתון. */
+    var extOk = body && (body.action === 'savePushSubscription' || body.action === 'removePushSubscription' ||
+                         body.action === 'submitAppReport' ||
+                         /* 16.12.26 — תמונות של הגנן לא עלו אף פעם: gardenPhotoOne אינה
+                            ב-ACTION_PERMS (need=undefined), ולכן השער הזה חסם חיצוני
+                            **לפני** ש-gardenPhotoOne_ הגיעה לניסיון השני שלה עם PERM_GARDEN.
+                            הבדיקה האמיתית נשארת שם: חיצוני בלי הרשאת גינון עדיין נדחה. */
+                         body.action === 'gardenPhotoOne');
     var gate = authorize_(ss, body, ACTION_PERMS[body.action], extOk);
     if (!gate.ok) return json_({ ok: false, error: gate.error });
     body._email = gate.email;
@@ -4832,6 +4883,7 @@ function loginAnswer_(email, name, picture) {
     isSuper: perm.isSuper,
     // (2026-09-07) הלקוח מסתיר את כל אזור התושב לפי הדגל הזה. ר' EXTERNAL_HEADER.
     isExternal: perm.isExternal,
+    externalScope: perm.externalScope || '',   // 🏠 16.12 — 'club' = חיצוני מועדון
     role: resident.role,
     status: resident.status,
     family: resident.family,
@@ -4979,6 +5031,7 @@ function lookupResident_(email) {
           firstName: (fnCol !== undefined && fnCol > -1) ? String(row[fnCol]).trim() : '',
           isExternal: externalCol > -1 &&
             String(row[externalCol]).trim().indexOf(EXTERNAL_VALUE) !== -1,
+          externalScope: externalCol > -1 ? externalScopeOf_(row[externalCol]) : '',
           slot: c + 1,          // באיזו משבצת אימייל נמצא — לשמירת הרשאות פרטניות
           rowIndex: r + 1,      // מספר השורה בגיליון (1-based, כולל כותרת)
           permissions: (permCols[c] !== undefined) ? String(row[permCols[c]]).trim() : ''
@@ -5591,7 +5644,15 @@ function handleScanReceipt_(ss, body) {
 var SIGNUPS_SHEET = 'בקשות הרשמה';
 // "טלפון" נוסף בסוף (2026-08-09) ולא באמצע — כך שכל האינדקסים הקיימים
 // (אימייל=2, סטטוס=עמודה 7 וכו') ממשיכים לעבוד בלי שינוי בשום מקום אחר בקוד.
-var SIGNUP_HEADERS = ['מזהה', 'תאריך בקשה', 'אימייל', 'שם פרטי', 'שם משפחה', 'מספר בית', 'סטטוס', 'שויך למשפחה', 'טופל בתאריך', 'טלפון'];
+/* 🏠 16.12.2026 (בקשת יועד) — "סוג" + "פרטים" נוספו בסוף, מאותה סיבה: הרשמה
+   כ**גורם חיצוני** (תיאום מועדון). סוג ריק = תושב (כל הבקשות הישנות).
+   "פרטים" = מטרת השימוש שהמבקש כתב ("חוג יוגה"). ר' signupIsExternal_. */
+var SIGNUP_HEADERS = ['מזהה', 'תאריך בקשה', 'אימייל', 'שם פרטי', 'שם משפחה', 'מספר בית', 'סטטוס', 'שויך למשפחה', 'טופל בתאריך', 'טלפון', 'סוג', 'פרטים'];
+var SIGNUP_KIND_COL = 10, SIGNUP_PURPOSE_COL = 11;   // 0-based
+var SIGNUP_PURPOSE_MAX = 40;
+/** הערך שנכתב ב"סוג" בבקשה וב"סוג משתמש" בטאב תושבים — "חיצוני מועדון". */
+function externalClubValue_() { return EXTERNAL_VALUE + ' ' + EXTERNAL_CLUB_WORD; }
+function signupIsExternal_(kindCell) { return externalScopeOf_(kindCell) === EXTERNAL_SCOPE_CLUB; }
 
 function getSignupsSheet_(ss) {
   var sh = ss.getSheetByName(SIGNUPS_SHEET);
@@ -5648,14 +5709,21 @@ function handleSubmitSignup_(p) {
     }
     var id = 'S' + new Date().getTime();
     var firstNm = String(p.firstName || '').trim(), lastNm = String(p.lastName || '').trim();
+    /* 🏠 16.12 — הרשמה כגורם חיצוני: בלי מספר בית, עם מטרת שימוש (חובה).
+       הסוג היחיד שאפשר לבקש מכאן הוא "חיצוני מועדון"; כל ערך אחר = תושב. */
+    var isExt = String(p.kind || '') === 'external';
+    var purpose = isExt ? String(p.purpose || '').replace(/\s+/g, ' ').trim().substring(0, SIGNUP_PURPOSE_MAX) : '';
+    if (isExt && !purpose) return json_({ ok: false, error: 'צריך לכתוב לאיזו מטרה נדרש המועדון' });
     sh.appendRow([id, new Date(), email,
       firstNm, lastNm,
-      String(p.house || '').trim(), 'ממתין', '', '', normalizeIlPhone_(p.phone)]);
+      isExt ? '' : String(p.house || '').trim(), 'ממתין', '', '', normalizeIlPhone_(p.phone),
+      isExt ? externalClubValue_() : '', purpose]);
     // מיילים אוטומטיים (2026-08-09): אישור קבלה לתושב + התראה למנהלי-תושבים
     try {
       sendResidentTemplate_(ss, 'SIGNUP_RECEIVED', [email], { 'שם': firstNm || email });
       notifyAdmins_(ss, PERM_RESIDENTS, 'ADMIN_NEW_SIGNUP', {
-        'שם': (firstNm + ' ' + lastNm).trim() || email, 'אימייל': email, 'קישור': CBA_APP_URL
+        'שם': ((firstNm + ' ' + lastNm).trim() || email) + (isExt ? ' (גורם חיצוני — ' + purpose + ')' : ''),
+        'אימייל': email, 'קישור': CBA_APP_URL
       });
     } catch (mailErr) { Logger.log('מייל הרשמה חדשה נכשל: ' + mailErr); }
     return json_({ ok: true, id: id });
@@ -5679,7 +5747,10 @@ function handleListSignups_(p) {
         id: String(v[0]), date: v[1], email: String(v[2] || ''),
         firstName: String(v[3] || ''), lastName: String(v[4] || ''),
         house: String(v[5] || ''), status: String(v[6] || ''),
-        linkedFamily: String(v[7] || ''), phone: String(v[9] || '')
+        linkedFamily: String(v[7] || ''), phone: String(v[9] || ''),
+        /* 🏠 16.12 — 'external' = בקשת גורם חיצוני (מועדון); '' = תושב. */
+        kind: signupIsExternal_(v[SIGNUP_KIND_COL]) ? 'external' : '',
+        purpose: String(v[SIGNUP_PURPOSE_COL] || '')
       });
     }
     return json_({ ok: true, rows: rows });
@@ -5782,6 +5853,51 @@ function approveSignup_(ss, body) {
                  (familyCol > -1 ? String(values[r][familyCol] || '—') : '—') + '. אפשר לדחות את הבקשה.' };
       }
     }
+  }
+
+  /* 🏠 16.12 — בקשת גורם חיצוני: **תמיד שורה חדשה משלו**, מסומנת "חיצוני מועדון".
+     הסוג נקרא משורת הבקשה (שהשרת כתב), לא ממה שהמנהל שלח — כך בקשת תושב
+     לא יכולה להפוך לחיצוני, ובקשת חיצוני לא יכולה להשתייך למשק בית קיים. */
+  if (signupIsExternal_(req[SIGNUP_KIND_COL])) {
+    var purposeTxt = String(req[SIGNUP_PURPOSE_COL] || '').trim();
+    var extCol = -1;
+    headers.forEach(function (h, i) { if (h.indexOf(EXTERNAL_HEADER) !== -1) extCol = i; });
+    if (extCol === -1) {
+      var ensured = ensureExternalCol_(ss);
+      if (!ensured || !ensured.ok) return { ok: false, error: 'אין עמודת "' + EXTERNAL_HEADER + '" בטאב תושבים' };
+      extCol = ensured.col - 1;
+      headers = rsh.getRange(1, 1, 1, rsh.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+    }
+    var extRow = new Array(headers.length).fill('');
+    var extFam = (lastName + (purposeTxt ? ' – ' + purposeTxt : '')).trim() || firstName || email;
+    if (familyCol > -1) extRow[familyCol] = extFam;
+    if (statusCol > -1) extRow[statusCol] = 'פעיל';
+    extRow[emailCols[0]] = email;
+    if (firstNameCols[0] !== undefined) extRow[firstNameCols[0]] = firstName;
+    extRow[extCol] = externalClubValue_();
+    rsh.appendRow(extRow);
+    var extTarget = rsh.getLastRow();
+    if (phoneCols[0] !== undefined && phone) setPhoneCell_(rsh.getRange(extTarget, phoneCols[0] + 1), phone);
+    /* מזהה קבוע — כדי ש"השריונים שלי" ייקראו מ-Firestore (clubReservations/{fid}). אידמפוטנטי. */
+    /* ⚠️ לא קוראים ל-assignResidentIds_: היא נועלת ומשחררת את אותה נעילה שאנחנו מחזיקים. */
+    try {
+      var idColX = ensureResidentIdColumn_(rsh);
+      var idCellX = rsh.getRange(extTarget, idColX);
+      if (String(idCellX.getValue()).trim() === '') {
+        var maxIdX = 0;
+        if (extTarget > 2) rsh.getRange(2, idColX, extTarget - 2, 1).getValues().forEach(function (rw) {
+          var nX = parseInt(rw[0], 10); if (!isNaN(nX) && nX > maxIdX) maxIdX = nX;
+        });
+        idCellX.setValue(maxIdX + 1);
+      }
+    } catch (idErr) { Logger.log('הקצאת מזהה לחיצוני נכשלה: ' + idErr); }
+    sh.getRange(row, 7).setValue('אושר');
+    sh.getRange(row, 8).setValue(extFam);
+    sh.getRange(row, 9).setValue(new Date());
+    try {
+      sendResidentTemplate_(ss, 'SIGNUP_APPROVED', [email], { 'שם': firstName || email, 'קישור': CBA_APP_URL });
+    } catch (mailErrX) { Logger.log('מייל אישור הרשמה (חיצוני) נכשל: ' + mailErrX); }
+    return { ok: true, family: extFam, row: extTarget, slot: 0, mode: 'fill', replaced: '', external: true };
   }
 
   var targetRow;   // 1-based בגיליון
@@ -7638,7 +7754,8 @@ var MEMBERS_FP_CHUNK = 8000;              // מאפיין אחד ≤ 9KB — מ�
 var MEMBERS_FORCE_MS = 24 * 3600 * 1000;  // פעם ביום כותבים הכול (מתקן כתיבה ישנה של כותב אחר)
 function memberFp_(doc) {
   var sig = JSON.stringify([doc.familyId, doc.perms, doc.isExternal, doc.active, doc.email,
-                            doc.firstName, doc.family, doc.house, doc.profileGaps, doc.schema]);
+                            doc.firstName, doc.family, doc.house, doc.profileGaps, doc.schema,
+                            doc.extScope || '']);
   return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, sig)).substring(0, 8);
 }
 function membersFpRead_() {

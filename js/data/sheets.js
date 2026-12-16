@@ -1117,8 +1117,11 @@ CBA.sheets = (function () {
         }
         var u = CBA.user || {};
         var ext = u.isExternal === true;
-        var mine = String(u.familyId || "").trim();
-        var boot = null, pulse, settings = ext ? {} : null, rows = mine ? null : [];
+        /* 🏠 16.12 — חיצוני מועדון: כן מקבל את סיסמת רשת המועדון (residentConfig),
+           ואין לו תנועות תקציב (budgetTx חסום לחיצוני בכללים) ⇒ לא שואלים. */
+        var clubExt = ext && u.externalScope === "club";
+        var mine = clubExt ? "" : String(u.familyId || "").trim();
+        var boot = null, pulse, settings = (ext && !clubExt) ? {} : null, rows = mine ? null : [];
         function maybe() {
           if (settled || !boot || pulse === undefined || settings === null || rows === null) return;
           var cur = String(boot.currentYear);
@@ -1152,7 +1155,7 @@ CBA.sheets = (function () {
         });
         /* הפעימה — בלעדיה פשוט אין נקודת ייחוס (רענון מלא בכל מחזור, וזה זול כאן). */
         CBA.fb.readDoc("appConfig", "rev", function (e2, d) { pulse = (!e2 && d) ? d : null; maybe(); });
-        if (!ext) {
+        if (!ext || clubExt) {
           CBA.fb.readDoc("residentConfig", "settings", function (e3, d) {
             /* מסמך חסר = השרת עוד לא כתב אותו ⇒ המטען (אחרת הסיסמה הייתה נעלמת בשקט). */
             if (e3 || !d) return finish(e3 || new Error("no-resident-config"));

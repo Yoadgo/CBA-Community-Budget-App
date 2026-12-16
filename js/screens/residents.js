@@ -849,6 +849,7 @@ function resChangesHTML(list) {
 function resStrongPicks(list, rows, c) {
   var used = {}, out = [];
   list.forEach(function (s) {
+    if (s.kind === "external") return;   // 🏠 16.12 — גורם חיצוני מאושר אחד-אחד, לעולם לא במרוכז
     var best = resSuggest(s, rows, c)[0];
     /* 6.10.26 — רק כשהמשבצת חד-משמעית (שם תואם, או ריקה בלי שם אחר לצידה) */
     if (!best || !best.free || best.why.indexOf("מספר בית זהה") === -1) return;
@@ -867,6 +868,24 @@ function resSignupsHTML(list, rows, c) {
       (strong.length > 1 ? '<button type="button" class="btn-approve res-su__all" data-su-all>אשר את ' + strong.length + ' המומלצים</button>' : '') +
     '</div>' +
     list.map(function (s) {
+      /* 🏠 16.12.26 — בקשת גורם חיצוני (מועדון): בלי שיוך למשפחה. השרת פותח לו
+         שורה משלו עם "סוג משתמש = חיצוני מועדון" — ר' approveSignup_. */
+      if (s.kind === "external") {
+        return '<div class="res-su res-su--ext" data-signup="' + CBA.esc(s.id) + '">' +
+          '<div class="res-su__who">' +
+            '<span><b>' + CBA.esc(s.firstName + " " + s.lastName) + '</b> <span class="res-su__tag">גורם חיצוני</span></span>' +
+            '<span class="res-dim">' + CBA.esc(s.email) + (s.phone ? ' · ' + CBA.esc(s.phone) : "") + '</span>' +
+          '</div>' +
+          '<div class="res-su__match">' +
+            '<span class="res-dim">מטרה: <b>' + CBA.esc(s.purpose || "—") + '</b></span>' +
+            '<div class="res-slot__note">אינו תושב. אחרי אישור יראה <b>רק את מסך המועדון</b>, והשריונים שלו ימתינו לאישור כמו של כל תושב.</div>' +
+          '</div>' +
+          '<div class="res-su__acts">' +
+            '<button class="btn-approve" data-su-ok="' + CBA.esc(s.id) + '" data-su-ext="1">אשר כחיצוני</button>' +
+            '<button class="btn-reject" data-su-no="' + CBA.esc(s.id) + '">דחה</button>' +
+          '</div>' +
+        '</div>';
+      }
       var sug = resSuggest(s, rows, c);
       var best = sug[0];
       var opts = sug.map(function (x) {
@@ -1043,9 +1062,12 @@ function resBind(container, c) {
     b.addEventListener("click", function () {
       var box = b.closest("[data-signup]");
       var sel = box.querySelector(".res-su__sel");
-      var val = sel ? sel.value : "";
+      var isExtReq = b.dataset.suExt === "1";   // 🏠 16.12 — גורם חיצוני: אין משפחה לבחור
+      var okLabel = isExtReq ? "אשר כחיצוני" : "אשר";
+      var val = isExtReq ? "new" : (sel ? sel.value : "");
       if (!val) { CBA.ui.alert("בחר משפחה לשיוך"); return; }
-      var payload = val === "new" ? { id: b.dataset.suOk, newFamily: true }
+      var payload = isExtReq ? { id: b.dataset.suOk }
+                  : val === "new" ? { id: b.dataset.suOk, newFamily: true }
                                   : { id: b.dataset.suOk, residentRowIndex: parseInt(val, 10) };
       /* 6.10.26 — המשבצת שנבחרה בפאנל נשלחת במפורש; בלי בחירה — לא שולחים בכלל */
       if (val !== "new") {
@@ -1072,7 +1094,7 @@ function resBind(container, c) {
       CBA.data.approveSignup(payload, function (res) {
         if (CBA.sheets.clearDirty) CBA.sheets.clearDirty("residentsSignup");
         if (!res || !res.ok) {
-          b.disabled = false; b.textContent = "אשר";
+          b.disabled = false; b.textContent = okLabel;
           CBA.ui.alert((res && res.needChoice ? "" : "האישור נכשל: ") + ((res && res.error) || "שגיאה"));
           if (res && res.needChoice) { resState.loaded = false; CBA.data.refreshResidents(function () { resLoad(container); }); }
           return;

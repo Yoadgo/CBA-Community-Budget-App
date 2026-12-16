@@ -1925,6 +1925,13 @@ body[data-nav-single="1"] .app-nav__viewport { display: none; }
 .res-signups__t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .res-su__all { margin-inline-start: auto; }
 .res-su__ok { color: var(--ok); font-weight: 700; white-space: nowrap; }
+/* 🏠 16.12.26 — בקשת הרשמה של גורם חיצוני (מועדון): תג ליד השם + בורר הסוג בטופס */
+.res-su__tag {
+  display: inline-block; font-size: calc(11px * var(--fs, 1)); font-weight: 600;
+  padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--text-soft);
+  border: 1px solid var(--border); vertical-align: middle;
+}
+.signup-kind .seg__opt { font-size: calc(13px * var(--fs, 1)); padding: 9px 6px; }
 .res-su {
   display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 12px; align-items: center;
   padding: 11px; margin-bottom: 8px; border-radius: 10px; background: var(--surface);

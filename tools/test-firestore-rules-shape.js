@@ -448,7 +448,7 @@ ok('⚠️ ולא למשתמש חיצוני', /isMember\(\) && m\(\)\.isExternal
 /* 🔴 18.9, גל 3 — השער הוחלף ב-`gtUpdateOk`, שמוסיף על `gtTeamUpdateOk`
    את השומרים שעברו מ-Apps Script. מסלול התמונות של התושב נשאר עצמאי. */
 ok('הכלל צורף ל-update של gardenTasks',
-   /allow update: if gtUpdateOk\(\) \|\| gtReportPhotosOk\(\) \|\| gtReportFlagOk\(\) \|\| gtPendingDeleteOk\(\);/.test(CODE));
+   /allow update: if gtSlotUpdateOk\(\) \|\| gtUpdateOk\(\) \|\| gtReportPhotosOk\(\) \|\| gtReportFlagOk\(\) \|\| gtPendingDeleteOk\(\);/.test(CODE));
 ok('⚠️ ו-gtTeamUpdateOk עדיין בפנים, כרכיב ולא כשער',
    /gtUpdateOk\(\) \{[\s\S]{0,200}gtTeamUpdateOk\(\)/.test(CODE));
 ok('🔴 והמחיקה **לא** נפתחה לתושב',
